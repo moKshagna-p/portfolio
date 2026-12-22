@@ -13,7 +13,7 @@ type Pixel = {
 };
 
 const STEP = 1000 / 120;
-const GROUND_ROWS = 10;
+const GROUND_ROWS = 7;
 
 const stage = document.querySelector<HTMLElement>("#stage")!;
 const words = [...stage.querySelectorAll("svg")];

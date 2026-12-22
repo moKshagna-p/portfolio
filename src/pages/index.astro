@@ -8,14 +8,14 @@ const gh = "https://github.com/moKshagna-p";
 // Each name needs a matching scene in lib/scenes.ts
 const projects = [
   ["musico", "Letterboxd, for music"],
-  ["sailor", "Honest AI resume tailoring, without invented claims"],
-  ["opentile", "A native tiling window manager for macOS, built around trackpad gestures"],
-  ["moth", "A native macOS browser in Rust, SwiftUI and WebKit"],
-  ["cinder", "Music visualization in your terminal"],
-  ["lrc", "Full-screen synced Apple Music lyrics, with album art, in your terminal"],
-  ["letterboxd-CLI", "Letterboxd in your terminal"],
-  ["f1-cli", "F1 in your terminal"],
-  ["LeetBar", "LeetCode counts and streaks in the macOS menu bar"],
+  ["sailor", "Resume tailoring without invented claims"],
+  ["opentile", "Trackpad-first tiling for macOS"],
+  ["moth", "A native macOS browser"],
+  ["cinder", "Music visualizer for the terminal"],
+  ["lrc", "Synced lyrics in the terminal"],
+  ["letterboxd-CLI", "Letterboxd in the terminal"],
+  ["f1-cli", "F1 in the terminal"],
+  ["LeetBar", "LeetCode streaks in the menu bar"],
   ["mo-stack", "A smarter agentic workflow"],
   ["dotfiles", "My macOS setup"],
 ];
@@ -68,7 +68,7 @@ const description = "I build web apps, terminal tools and native macOS apps.";
       </h1>
 
       <p class="intro">
-        {description} Right now I'm building <a href={`${gh}/musico`} target="_blank" rel="noopener">musico</a>.
+        {description}<br />Right now I'm building <a href={`${gh}/musico`} target="_blank" rel="noopener">musico</a>.
       </p>
 
       {
@@ -87,7 +87,7 @@ const description = "I build web apps, terminal tools and native macOS apps.";
           );
           return i === 0 ? rows : (
             <details>
-              <summary>Show {list.length} more</summary>
+              <summary><span class="more">Show {list.length} more</span><span class="fewer">Show fewer</span></summary>
               {rows}
             </details>
           );

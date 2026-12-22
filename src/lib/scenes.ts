@@ -245,5 +245,5 @@ export const terrain = (counts: number[], columns: number, max: number) => {
 export const CONTRIBUTIONS = "https://github-contributions-api.jogruber.de/v4/moKshagna-p?y=last";
 export const groundNote = (counts: number[]) =>
   counts.length
-    ? `The ground is my last year on GitHub: ${counts.reduce((a, b) => a + b, 0).toLocaleString("en")} contributions.`
+    ? `${counts.reduce((a, b) => a + b, 0).toLocaleString("en")} contributions in the last year`
     : "";
