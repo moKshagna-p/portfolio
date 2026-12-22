@@ -270,7 +270,18 @@ nav .on {
   }
 }
 
-/* Theme change: light.ts clips these. Light is always the layer on top. */
+/* Theme change: the light layer is always on top, cut to the shape in --light
+   (see light.ts). Colours change with the light, not after it. */
+.flipping *,
+.flipping *::after {
+  transition: none !important;
+}
+
+:root[data-theme="light"]::view-transition-new(root),
+:root:not([data-theme="light"])::view-transition-old(root) {
+  clip-path: var(--light);
+}
+
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;

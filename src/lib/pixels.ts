@@ -502,7 +502,7 @@ const onlyShows = (el: HTMLElement) => {
 };
 const leave = (delay: number) => {
   clearTimeout(leaveTimer);
-  leaveTimer = window.setTimeout(() => point(null), delay);
+  leaveTimer = window.setTimeout(() => frozen || point(null), delay);
 };
 
 for (const el of document.querySelectorAll<HTMLElement>("[data-scene]")) {
@@ -639,8 +639,10 @@ const flipTheme = () => {
   readColors();
   barColor.content = getComputedStyle(root).getPropertyValue("--bg").trim();
   labelSwitch();
-  for (const p of pixels) p.rgb = [...fg];
-  if (lit === themeButton) say(themeButton.dataset.about!); // and leave any goodbye timer alone
+  for (const p of pixels) {
+    p.rgb = [...fg];
+    p.goal = fg; // or it fades to the old colour first
+  }
   draw(1); // so the snapshot of the new page has the new colours
   return light;
 };
@@ -658,8 +660,14 @@ addEventListener("pointerdown", (e) => {
 themeButton.addEventListener("click", async () => {
   if (sweep) return sweep.reverse();
   if (frozen) return; // clicked again before it even started
-  if (still.matches || !document.startViewTransition) return void flipTheme();
+  if (still.matches || !document.startViewTransition) {
+    flipTheme();
+    if (lit === themeButton) say(themeButton.dataset.about!);
+    return;
+  }
   frozen = true; // both sides of the edge have to line up
+  root.classList.add("flipping");
+  for (const fade of caption.getAnimations()) fade.finish();
   let light = false;
   const transition = document.startViewTransition(() => void (light = flipTheme()));
   try {
@@ -671,16 +679,23 @@ themeButton.addEventListener("click", async () => {
     // Chrome on Android counts the space behind its address bar as page.
     const bar = /Android/.test(navigator.userAgent) ? tall - innerHeight : 0;
     const lamp = { x: box.x + box.width / 2, y: box.y + box.height / 2 + bar, radius: Math.hypot(box.width, box.height) / 2 };
-    const grid = { x: pixels[0].hx - 0.46 * size - scrollX, y: pixels[0].hy - 0.46 * size - scrollY + bar };
-    const frames = spread(lamp, innerWidth, tall, size * 2, grid, 40).map((clipPath) => ({
-      clipPath,
-      easing: "step-end", // hold each frame, so squares pop in rather than slide
-    }));
-    sweep = root.animate(light ? frames : frames.reverse(), {
+    const grid = { x: snap(pixels[0].hx - 0.46 * size - scrollX), y: snap(pixels[0].hy - 0.46 * size - scrollY + bar) };
+    const shapes = spread(lamp, innerWidth, tall, size * 2, grid, 40);
+    if (!light) shapes.reverse();
+    // This only keeps time. Animating clip-path itself goes through the GPU in
+    // Chrome, which cuts the shape to a quarter of the page on Retina screens.
+    sweep = root.animate([{ opacity: 1 }, { opacity: 1 }], {
       duration: 550 + Math.hypot(innerWidth, tall) * 0.3, // about the same pace on any screen
       fill: "both",
       pseudoElement: layer,
     });
+    const follow = () => {
+      if (!sweep) return;
+      const at = sweep.effect!.getComputedTiming().progress ?? 0;
+      root.style.setProperty("--light", shapes[Math.floor(at * (shapes.length - 1))]);
+      requestAnimationFrame(follow);
+    };
+    follow();
     await sweep.finished;
   } catch {
     // Cut short, by a resize for example. The theme has still changed.
@@ -688,10 +703,19 @@ themeButton.addEventListener("click", async () => {
   if (sweep && sweep.playbackRate < 0) flipTheme(); // turned around, so put it back
   const done = sweep;
   sweep = null;
+  await transition.finished.catch(() => {});
+  done?.cancel();
+  root.style.removeProperty("--light");
+  root.classList.remove("flipping");
   frozen = false;
   start();
-  await transition.finished.catch(() => {});
-  done?.cancel(); // otherwise it stays attached and clips the next one
+  // The words wait for the light. Safari takes a moment to
+  // notice what's under the mouse again.
+  setTimeout(() => {
+    if (lit !== themeButton) return;
+    if (touch || themeButton.matches(":hover, :focus-visible")) say(themeButton.dataset.about!);
+    else point(null);
+  }, 250);
 });
 
 // ------------------------------------------------------------------ opening
