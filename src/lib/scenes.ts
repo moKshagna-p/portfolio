@@ -208,16 +208,6 @@ const OCTOCAT = [
   "###...........###", ".###############.", "...###########...", "......#####......", "......#####......",
   "......#####......", "......#.#.#......",
 ];
-const BULB = [
-  "...#####...", "..#######..", ".#########.", "###########", "###########", "###########",
-  "###########", ".#########.", ".#########.", "..#######..", "...#####...",
-];
-const CAP = ["...#####...", "...#####...", "....###...."];
-const bulb = (glow: (t: number) => string): Scene => (t) => [
-  ...bitmap(BULB, 0, 1, glow(t)),
-  ...bitmap(CAP, 0, 13),
-];
-
 // The links under the projects.
 Object.assign(SCENES, {
   // The octocat, wagging its tail and blinking.
@@ -246,9 +236,6 @@ Object.assign(SCENES, {
     "#.....##...##.....#", "#.......###.......#", "#.................#", "#.................#",
     "#.................#", "#.................#", "###################",
   ]),
-  // Catches after a few tries, like the button's own flicker.
-  "lights-on": bulb((t) => (t > 0.75 || (t > 0.25 && t < 0.35) || (t > 0.5 && t < 0.62) ? "#ffd75e" : DIM)),
-  "lights-off": bulb((t) => (t < 0.35 || (t > 0.5 && t < 0.6) ? "#f2b705" : DIM)),
 } satisfies Record<string, Scene>);
 
 // 3×5 font for whatever gets typed.

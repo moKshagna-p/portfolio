@@ -191,11 +191,8 @@ nav {
   padding: 2rem 0 0;
 }
 
-nav a,
-nav button {
+nav a {
   padding: 0.4rem 0;
-  border: 0;
-  background: none;
   color: var(--soft);
   font: inherit;
   font-size: 1rem;
@@ -206,11 +203,6 @@ nav button {
 
 nav .on {
   color: var(--fg);
-}
-
-:root:not([data-theme="light"]) .to-dark,
-:root[data-theme="light"] .to-light {
-  display: none;
 }
 
 /* Where the ground is walked on. The canvas draws it. */
@@ -226,7 +218,7 @@ nav .on {
   cursor: pointer;
 }
 
-/* Phones: leave room for the signature, and let the caption use the margins. */
+/* Phones: leave room for the moon, and let text use the margins. */
 @media (max-width: 639px) {
   main {
     padding-top: 2.5rem;
@@ -235,11 +227,9 @@ nav .on {
   #caption {
     margin-inline: calc(50% - 50vw + 0.75rem);
   }
-}
 
-@media (max-width: 639px) and (max-height: 600px) {
-  main {
-    padding-top: 0;
+  nav {
+    width: calc(100% - 1.5rem);
   }
 }
 
@@ -278,19 +268,6 @@ nav .on {
   #caption {
     min-height: 1lh;
   }
-}
-
-/* The switch flickers like a tube about to catch. */
-#theme:hover {
-  animation: flicker 0.5s step-end;
-}
-
-@keyframes flicker {
-  0% { opacity: 1; }
-  15% { opacity: 0.3; }
-  30% { opacity: 0.9; }
-  55% { opacity: 0.4; }
-  70% { opacity: 1; }
 }
 
 /* Theme change: pixels.ts clips these. Light is always the layer on top. */

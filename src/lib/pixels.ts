@@ -2,6 +2,7 @@
 // whatever is being pointed at, spell what you type, and fall when hit. The
 // walker goes wherever you point. Left alone, it tours the year by itself.
 import { ground, type RGB, type Year } from "./ground";
+import { moon } from "./moon";
 import { ART, CONTRIBUTIONS, PIXELS, SCENES, WORDS, canType, centered, fitText, spell, type Scene } from "./scenes";
 
 type Pixel = {
@@ -33,6 +34,7 @@ const words = [...stage.querySelectorAll("svg")];
 const land = document.querySelector<HTMLElement>("#ground")!;
 const caption = document.querySelector<HTMLElement>("#caption")!;
 const intro = caption.textContent!;
+const themeButton = document.querySelector<HTMLElement>("#theme")!;
 const canvas = document.querySelector<HTMLCanvasElement>("#pixels")!;
 const ctx = canvas.getContext("2d")!;
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -428,7 +430,7 @@ const point = (el: HTMLElement | null, walk = true) => {
   if (el && walk) ground.walk(pin ?? x);
   // Walking past a pin shouldn't tidy up the mess on the floor.
   if (el && !walk && pixels.some((p) => p.loose)) return;
-  show(el && SCENES[name], pin && !walk ? pin : x);
+  show(SCENES[name] ?? null, pin && !walk ? pin : x);
 };
 
 /** Looks at the ground at page x: a project if there's a pin, else what day it was. */
@@ -508,7 +510,7 @@ for (const el of document.querySelectorAll<HTMLElement>("[data-scene]")) {
   };
   el.addEventListener("pointerenter", enter);
   el.addEventListener("pointerleave", linger);
-  if (el.dataset.about) el.addEventListener("click", (e) => e.detail && onlyShows(el) && e.preventDefault());
+  if (el !== themeButton) el.addEventListener("click", (e) => e.detail && onlyShows(el) && e.preventDefault());
   el.addEventListener("focus", () => el.matches(":focus-visible") && enter());
   el.addEventListener("blur", () => leave(120));
 }
@@ -614,8 +616,15 @@ for (const type of ["pointermove", "pointerdown", "keydown", "scroll", "focusin"
 
 // ------------------------------------------------------------- light switch
 
-const themeButton = document.querySelector<HTMLElement>("#theme")!;
-const labelSwitch = () => (themeButton.dataset.scene = root.dataset.theme === "light" ? "lights-off" : "lights-on");
+const tonight = moon(Date.now());
+for (const dot of themeButton.querySelectorAll<SVGRectElement>("[data-disc]")) {
+  dot.classList.toggle("lit", tonight.lit(dot.x.baseVal.value / 4.5, dot.y.baseVal.value / 4.5));
+}
+const labelSwitch = () => {
+  const light = root.dataset.theme === "light";
+  themeButton.ariaLabel = light ? "Lights off" : "Lights on";
+  themeButton.dataset.about = light ? "Lights off?" : `Tonight's moon is ${Math.round(tonight.full * 100)}% full. Lights on?`;
+};
 labelSwitch();
 
 /** A blocky circle, `r` blocks in radius, as a clip-path. */
