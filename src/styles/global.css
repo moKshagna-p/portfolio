@@ -44,7 +44,7 @@ body {
   overflow-x: clip;
   background: var(--bg);
   color: var(--fg);
-  font: 400 1.0625rem/1.45 var(--font-body), system-ui, sans-serif;
+  font: 400 1.125rem/1.45 var(--font-body);
   -webkit-font-smoothing: antialiased;
   transition: background-color 0.4s, color 0.4s;
 }
@@ -133,15 +133,14 @@ li a {
 
 .name {
   display: block;
-  font-size: 1.1875rem;
-  font-weight: 500;
-  line-height: 1.4;
-  letter-spacing: -0.01em;
+  font-size: 1.375rem;
+  line-height: 1.25;
 }
 
 .about {
   display: block;
   color: var(--soft);
+  text-wrap: balance;
 }
 
 @media (hover: hover) {
@@ -175,8 +174,9 @@ details:not([open]) .fewer {
 
 footer {
   margin-top: auto;
-  padding: 3.5rem 0 2rem;
+  padding: 3.5rem 0 1.75rem;
   color: var(--soft);
+  font-size: 1rem;
 }
 
 nav {
@@ -211,6 +211,7 @@ summary:hover {
 #ground-note {
   min-height: 1.45em;
   margin: 0.25rem 0 0;
+  white-space: nowrap;
 }
 
 #ground {
@@ -234,7 +235,7 @@ summary:hover {
     display: grid;
     grid-template-columns: calc(18 * var(--px)) 1fr;
     align-items: baseline;
-    padding: 0.6rem 0;
+    padding: 0.55rem 0;
   }
 
   footer {

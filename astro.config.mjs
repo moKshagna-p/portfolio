@@ -5,12 +5,14 @@ export default defineConfig({
   output: "static",
   fonts: [
     {
-      provider: fontProviders.google(),
-      name: "Geist",
+      // The Square cut: its dots and full stops are pixels, like the name.
+      provider: fontProviders.local(),
+      name: "Geist Serif Square",
       cssVariable: "--font-body",
-      weights: ["400 500"],
-      styles: ["normal"],
-      subsets: ["latin"],
+      fallbacks: ["Georgia", "serif"],
+      options: {
+        variants: [{ src: ["./src/assets/fonts/GeistSerif-Square.woff2"], weight: 400, style: "normal" }],
+      },
     },
   ],
 });
