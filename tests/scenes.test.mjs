@@ -4,11 +4,12 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { PIXELS, ROWS, SCENES, centered, fitText, spell, terrain } from "../src/lib/scenes.ts";
 
-test("every project has a scene, and every scene has a project", () => {
+test("everything you can point at has a scene, and every scene is used", () => {
   const page = readFileSync(new URL("../src/pages/index.astro", import.meta.url), "utf8");
-  const list = page.slice(page.indexOf("const projects"), page.indexOf("const lists"));
-  const names = [...list.matchAll(/^\s+\["([^"]+)"/gm)].map((m) => m[1]);
-  assert.deepEqual(names.sort(), Object.keys(SCENES).sort());
+  const list = (name) => page.slice(page.indexOf(`const ${name} = [`)).split("];")[0];
+  const names = [...list("projects").matchAll(/^\s+\["([^"]+)"/gm)].map((m) => m[1]);
+  const links = [...list("links").matchAll(/, "([a-z]+)", "/g)].map((m) => m[1]);
+  assert.deepEqual([...names, ...links, "lights-on", "lights-off"].sort(), Object.keys(SCENES).sort());
 });
 
 for (const [name, scene] of Object.entries(SCENES)) {

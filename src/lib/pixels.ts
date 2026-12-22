@@ -1,5 +1,6 @@
-// Runs the name: its pixels lean away from the cursor, turn into whichever
-// project is under it, spell what you type, and fall down the page when hit.
+// Runs the name. Its pixels rise out of the ground on load, turn into whatever
+// is being pointed at, spell what you type, and fall down the page when hit.
+// Left alone, it demos itself.
 import { ART, CONTRIBUTIONS, PIXELS, SCENES, WORDS, canType, centered, fitText, path, spell, terrain, type Cell, type Scene } from "./scenes";
 
 type RGB = [number, number, number];
@@ -7,6 +8,9 @@ type Pixel = {
   hx: number; hy: number; // home
   x: number; y: number; // centre, in page pixels
   px: number; py: number; // last step (velocity is the difference)
+  tx: number; ty: number; // where it is heading
+  goal: RGB;
+  wait: number; // steps before it notices a change, so changes ripple
   k: number; // spring stiffness, varied so they don't move as one block
   rgb: RGB;
   loose: boolean;
@@ -15,9 +19,15 @@ type Pixel = {
 const STEP = 1000 / 120;
 const GROUND_ROWS = 7;
 
+const IDLE = 5000; // before the demo starts
+const DEMO_BEAT = 2600; // per project
+
 const stage = document.querySelector<HTMLElement>("#stage")!;
 const words = [...stage.querySelectorAll("svg")];
 const ground = document.querySelector<SVGSVGElement>("#ground")!;
+const caption = document.querySelector<HTMLElement>("#caption")!;
+const intro = caption.innerHTML;
+const projects = [...document.querySelectorAll<HTMLElement>("#projects a")];
 const canvas = document.querySelector<HTMLCanvasElement>("#pixels")!;
 const ctx = canvas.getContext("2d")!;
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -29,7 +39,8 @@ console.log(
 );
 
 const pixels: Pixel[] = Array.from({ length: PIXELS }, () => ({
-  hx: 0, hy: 0, x: 0, y: 0, px: 0, py: 0, k: 0.014 + Math.random() * 0.016, rgb: [0, 0, 0], loose: false,
+  hx: 0, hy: 0, x: 0, y: 0, px: 0, py: 0, tx: 0, ty: 0, goal: [0, 0, 0], wait: 0,
+  k: 0.014 + Math.random() * 0.016, rgb: [0, 0, 0], loose: false,
 }));
 let byX: Pixel[] = [];
 let size = 10;
@@ -53,6 +64,8 @@ let acc = 0;
 let leaveTimer = 0;
 let healTimer = 0;
 let typeTimer = 0;
+let idleTimer = 0;
+let demo = -1; // project being shown off, or -1
 
 const parsed = new Map<string, RGB>();
 const hex = (color: string): RGB => {
@@ -93,7 +106,7 @@ const measure = () => {
     for (const [x, y] of word.cells) {
       const p = pixels[i++];
       const home = [rects[w].x + (x + 0.46) * size, rects[w].y + (y + 0.46) * size];
-      if (!running || old !== size) [p.x, p.y] = [p.px, p.py] = home;
+      if (!running || old !== size) [p.x, p.y] = [p.px, p.py] = [p.tx, p.ty] = home;
       [p.hx, p.hy] = home;
     }
   });
@@ -127,10 +140,10 @@ const collide = (p: Pixel, r: number, right: number) => {
     const depth = Math.min(up, down, l, rr);
     if (depth <= 0) continue;
     if (depth === up) {
-      // Text is a bumper, not a shelf: whatever lands rolls off the near end.
+      // Text is a bumper, not a shelf: whatever lands rolls outwards off the line.
       p.y -= up;
       p.py = p.y + vy * 0.35;
-      p.px = p.x - vx - Math.sign(p.x - b.left - b.width / 2 || 1) * size * 0.012;
+      p.px = p.x - vx - Math.sign(p.x - right / 2 || 1) * size * 0.02;
     } else if (depth === down) {
       p.y += down;
       p.py = p.y + vy * 0.35;
@@ -169,8 +182,10 @@ const simulate = () => {
 
   byX.forEach((p, i) => {
     const cell = cells?.[order[i]];
-    const goal = cell?.[2] ? (cell[2] === "dim" ? dim : hex(cell[2])) : fg;
-    for (let c = 0; c < 3; c++) p.rgb[c] += (goal[c] - p.rgb[c]) * 0.09;
+    const waiting = p.wait > 0;
+    if (waiting) p.wait--;
+    else p.goal = cell?.[2] ? (cell[2] === "dim" ? dim : hex(cell[2])) : fg;
+    for (let c = 0; c < 3; c++) p.rgb[c] += (p.goal[c] - p.rgb[c]) * 0.09;
 
     let vx = p.x - p.px;
     let vy = p.y - p.py;
@@ -182,12 +197,12 @@ const simulate = () => {
       p.y += vy * 0.997 + size * 0.0085;
       return;
     }
-    let tx = p.hx;
-    let ty = p.hy;
-    if (cell) {
-      tx = origin.x + (cell[0] + 0.46) * size;
-      ty = origin.y + (cell[1] + 0.46) * size;
-    } else if (pointer) {
+    if (!waiting) {
+      p.tx = cell ? origin.x + (cell[0] + 0.46) * size : p.hx;
+      p.ty = cell ? origin.y + (cell[1] + 0.46) * size : p.hy;
+    }
+    let { tx, ty } = p;
+    if (!cell && !waiting && pointer) {
       const dx = tx - pointer.x;
       const dy = ty - pointer.y;
       const d = Math.hypot(dx, dy) || 1;
@@ -286,8 +301,18 @@ const heal = () => {
   for (const p of pixels) p.loose = false;
 };
 
-const show = (next: Scene | null) => {
+/** Text under the name; null puts the introduction back. */
+const say = (text: string | null) => {
+  if (text === null ? caption.innerHTML === intro : caption.textContent === text) return;
+  if (text === null) caption.innerHTML = intro;
+  else caption.textContent = text;
+  if (!still.matches) caption.animate({ opacity: [0, 1] }, { duration: 260, easing: "ease-out" });
+};
+
+/** Changes ripple outwards from page position `from`; without one, all at once. */
+const show = (next: Scene | null, from?: number) => {
   clearTimeout(leaveTimer);
+  for (const p of pixels) p.wait = from === undefined ? 0 : (Math.abs(p.x - from) / size) * 0.45 + Math.random() * 5;
   scene = next && centered(next, columns);
   sceneTime = 0;
   if (scene) {
@@ -337,21 +362,63 @@ stage.addEventListener("pointermove", (e) => {
 });
 stage.addEventListener("pointerleave", () => (pointer = null));
 
-for (const row of document.querySelectorAll<HTMLElement>("[data-scene]")) {
+let lit: HTMLElement | null = null;
+const point = (el: HTMLElement | null) => {
+  lit?.classList.remove("on");
+  lit = el;
+  el?.classList.add("on");
+  say(el?.dataset.about ?? null);
+  const box = el && pageRect(el);
+  show(el && SCENES[el.dataset.scene!], box ? box.x + box.width / 2 : origin.x + (columns * size) / 2);
+};
+
+for (const el of document.querySelectorAll<HTMLElement>("[data-scene]")) {
   const enter = () => {
     clearTimeout(typeTimer);
     typed = "";
-    show(SCENES[row.dataset.scene!]);
+    demo = -1;
+    point(el);
   };
   const leave = (delay: number) => {
     clearTimeout(leaveTimer);
-    leaveTimer = window.setTimeout(() => show(null), delay);
+    leaveTimer = window.setTimeout(() => point(null), delay);
   };
-  row.addEventListener("pointerenter", enter);
+  el.addEventListener("pointerenter", enter);
   // A finger lifts straight away, so give the picture time to be seen.
-  row.addEventListener("pointerleave", (e) => leave(e.pointerType === "mouse" ? 120 : 1800));
-  row.addEventListener("focus", () => row.matches(":focus-visible") && enter());
-  row.addEventListener("blur", () => leave(120));
+  el.addEventListener("pointerleave", (e) => leave(e.pointerType === "mouse" ? 120 : 2200));
+  el.addEventListener("focus", () => el.matches(":focus-visible") && enter());
+  el.addEventListener("blur", () => leave(120));
+}
+
+// Like an arcade cabinet: left alone, it plays through every project once and
+// ends by falling apart. Any input stops it.
+const playDemo = () => {
+  if (demo < 0 && (scene || document.hidden || scrollY > size * 4)) return void rest();
+  if (++demo < projects.length) {
+    point(projects[demo]);
+    idleTimer = window.setTimeout(playDemo, DEMO_BEAT);
+    return;
+  }
+  demo = -1;
+  point(null);
+  idleTimer = window.setTimeout(() => {
+    start();
+    for (const p of pixels) knock(p, (Math.random() - 0.5) * size * 0.3, -Math.random() * size * 0.35);
+  }, 1600);
+};
+const rest = () => {
+  clearTimeout(idleTimer);
+  if (!still.matches) idleTimer = window.setTimeout(playDemo, IDLE);
+};
+const wake = () => {
+  if (demo >= 0) {
+    demo = -1;
+    point(null);
+  }
+  rest();
+};
+for (const type of ["pointermove", "pointerdown", "keydown", "scroll", "focusin"]) {
+  addEventListener(type, wake, { passive: true });
 }
 
 addEventListener("keydown", (e) => {
@@ -364,12 +431,19 @@ addEventListener("keydown", (e) => {
     e.preventDefault(); // it's a space in a word, not a page scroll
   }
   clearTimeout(typeTimer);
+  if (lit) point(null);
   show(typed.trim() ? spell(typed) : null);
   typeTimer = window.setTimeout(() => {
     typed = "";
     show(null);
   }, 2500);
 });
+
+const themeButton = document.querySelector<HTMLElement>("#theme")!;
+const labelSwitch = () => {
+  themeButton.dataset.scene = document.documentElement.dataset.theme === "light" ? "lights-off" : "lights-on";
+};
+labelSwitch();
 
 /** A blocky circle, `r` blocks in radius, as a clip-path. */
 const blob = (x: number, y: number, r: number, block: number, rough: number[]) => {
@@ -394,11 +468,12 @@ const flipTheme = () => {
   } catch {}
   readColors();
   start();
+  labelSwitch();
+  if (lit === themeButton) point(themeButton);
   return light;
 };
 
 // Light spreads out of the switch in blocks, and drains back into it.
-const themeButton = document.querySelector("#theme")!;
 themeButton.addEventListener("click", async () => {
   if (still.matches || !document.startViewTransition) return void flipTheme();
   const box = themeButton.getBoundingClientRect();
@@ -436,10 +511,15 @@ fetch(CONTRIBUTIONS)
   })
   .catch(() => {}); // keep the build-time numbers
 
-// Left alone, one pixel comes loose. That's the only hint anyone gets.
-setTimeout(() => {
-  if (running || still.matches || document.hidden || scrollY > size * 4) return;
+// The name is made of the ground: its pixels start there and rise into place.
+if (!still.matches) {
+  for (const p of pixels) {
+    p.x = p.px = p.tx = (Math.floor((Math.random() * document.body.clientWidth) / size) + 0.5) * size;
+    p.y = p.py = p.ty = groundAt(p.x) - size / 2;
+    p.goal = fg;
+    p.wait = 20 + (Math.abs(p.hx - origin.x - (columns * size) / 2) / size) * 0.9 + Math.random() * 25;
+  }
   start();
-  const p = pixels[Math.floor(WORDS[0].cells.length * 0.55)];
-  knock(p, size * 0.03, -size * 0.1);
-}, 2500);
+}
+document.documentElement.classList.remove("intro");
+rest();
