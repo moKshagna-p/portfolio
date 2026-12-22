@@ -149,7 +149,7 @@ export const SCENES: Record<string, Scene> = {
 
   "letterboxd-CLI": (t) => {
     const gap = 8 + Math.round(1 - Math.cos(t * 2));
-    return ["#ff8000", "#00e054", "#40bcf4"].flatMap((color, i) => disc(4 + i * gap, 8, 17, color));
+    return ["#ff8000", "#00e054", "#40bcf4"].flatMap((color, i) => disc(14 + (i - 1) * gap, 8, 17, color));
   },
 
   // Five red lights, then out.
@@ -228,6 +228,14 @@ export const spell = (text: string): Scene => {
   return () => cells;
 };
 
+/** Shifts a scene so the space it moves around in sits mid-stage. */
+export const centered = (scene: Scene, width: number): Scene => {
+  const xs = range(60).flatMap((i) => scene(i / 5, width).map(([x]) => x));
+  const [min, max] = xs.reduce(([lo, hi], x) => [Math.min(lo, x), Math.max(hi, x)], [Infinity, -Infinity]);
+  const shift = Math.floor((width - 1 - min - max) / 2);
+  return (t, w) => scene(t, w).map(([x, y, color]) => [x + shift, y, color]);
+};
+
 /** Averages daily counts into `columns` heights between 1 and `max`. */
 export const terrain = (counts: number[], columns: number, max: number) => {
   if (!counts.length) return range(columns).map(() => 1);
@@ -243,7 +251,3 @@ export const terrain = (counts: number[], columns: number, max: number) => {
 // Fetched at build time so the ground is there on first paint, then refreshed
 // in the browser. The API is slow and sometimes times out.
 export const CONTRIBUTIONS = "https://github-contributions-api.jogruber.de/v4/moKshagna-p?y=last";
-export const groundNote = (counts: number[]) =>
-  counts.length
-    ? `${counts.reduce((a, b) => a + b, 0).toLocaleString("en")} contributions in the last year`
-    : "";

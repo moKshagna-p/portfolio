@@ -1,7 +1,7 @@
 ---
 import "../styles/global.css";
 import { Font } from "astro:assets";
-import { CONTRIBUTIONS, ROWS, WORDS, groundNote, path } from "../lib/scenes";
+import { CONTRIBUTIONS, ROWS, WORDS, path } from "../lib/scenes";
 
 const gh = "https://github.com/moKshagna-p";
 
@@ -100,7 +100,6 @@ const description = "I build web apps, terminal tools and native macOS apps.";
         {links.map(([label, href]) => <a href={href} rel="me noopener" target={href.startsWith("http") ? "_blank" : undefined}>{label}</a>)}
         <button id="theme" type="button"><span class="to-light">Lights on</span><span class="to-dark">Lights off</span></button>
       </nav>
-      <p id="ground-note">{groundNote(counts)}</p>
     </footer>
     <svg id="ground" data-counts={JSON.stringify(counts)} preserveAspectRatio="xMinYMax meet" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor"></path></svg>
     <canvas id="pixels" aria-hidden="true" hidden></canvas>

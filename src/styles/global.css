@@ -46,13 +46,13 @@ body {
   color: var(--fg);
   font: 400 1.125rem/1.45 var(--font-body);
   -webkit-font-smoothing: antialiased;
-  transition: background-color 0.4s, color 0.4s;
 }
 
 main,
 footer {
   width: calc(47 * var(--px));
   margin-inline: auto;
+  text-align: center;
 }
 
 a {
@@ -81,7 +81,7 @@ a {
 #stage {
   display: flex;
   flex-wrap: wrap;
-  align-content: center;
+  place-content: center;
   gap: calc(2 * var(--px)) calc(5 * var(--px));
   height: calc(var(--rows) * var(--px));
   margin: 2rem 0 1rem;
@@ -151,6 +151,7 @@ li a {
 
 summary {
   width: fit-content;
+  margin-inline: auto;
   padding: 0.7rem 0;
   color: var(--soft);
   cursor: pointer;
@@ -182,6 +183,7 @@ footer {
 nav {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 0.25rem 1.5rem;
 }
 
@@ -208,12 +210,6 @@ summary:hover {
   display: none;
 }
 
-#ground-note {
-  min-height: 1.45em;
-  margin: 0.25rem 0 0;
-  white-space: nowrap;
-}
-
 #ground {
   display: block;
   flex: none;
@@ -229,25 +225,53 @@ summary:hover {
   }
 }
 
-@media (min-width: 900px) {
-  /* Descriptions start under the "s" in mokshagna. */
+/* The switch flickers like a tube about to catch. */
+#theme:hover {
+  animation: flicker 0.5s step-end;
+}
+
+@keyframes flicker {
+  0% { opacity: 1; }
+  15% { opacity: 0.3; }
+  30% { opacity: 0.9; }
+  55% { opacity: 0.4; }
+  70% { opacity: 1; }
+}
+
+/* Theme change: pixels.ts clips these. Light is always the layer on top. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+:root:not([data-theme="light"])::view-transition-old(root) {
+  z-index: 1;
+}
+
+@media (min-width: 640px) {
+  /* Like film credits: names and descriptions meet on the centre line. One
+     line each keeps the name on screen while you go down the list. */
   li a {
     display: grid;
-    grid-template-columns: calc(18 * var(--px)) 1fr;
+    grid-template-columns: 1fr 1fr;
     align-items: baseline;
+    gap: 1.25rem;
     padding: 0.55rem 0;
   }
 
-  footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 2rem;
+  .name {
+    text-align: right;
+  }
+
+  .about {
+    text-align: left;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   * {
+    animation: none !important;
     transition: none !important;
   }
 }

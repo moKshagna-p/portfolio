@@ -1,6 +1,6 @@
 // Runs the name: its pixels lean away from the cursor, turn into whichever
 // project is under it, spell what you type, and fall down the page when hit.
-import { ART, CONTRIBUTIONS, PIXELS, SCENES, WORDS, canType, fitText, groundNote, path, spell, terrain, type Cell, type Scene } from "./scenes";
+import { ART, CONTRIBUTIONS, PIXELS, SCENES, WORDS, canType, centered, fitText, path, spell, terrain, type Cell, type Scene } from "./scenes";
 
 type RGB = [number, number, number];
 type Pixel = {
@@ -288,12 +288,12 @@ const heal = () => {
 
 const show = (next: Scene | null) => {
   clearTimeout(leaveTimer);
-  scene = next;
+  scene = next && centered(next, columns);
   sceneTime = 0;
-  if (next) {
+  if (scene) {
     heal();
     // Match left to right so paths don't cross; spare pixels double up.
-    const cells = next(0, columns);
+    const cells = scene(0, columns);
     const sorted = cells.map((_, i) => i).sort((a, b) => cells[a][0] - cells[b][0]);
     order = byX.map((_, i) => sorted[Math.floor((i * sorted.length) / byX.length)]);
   }
@@ -371,7 +371,21 @@ addEventListener("keydown", (e) => {
   }, 2500);
 });
 
-document.querySelector("#theme")!.addEventListener("click", () => {
+/** A blocky circle, `r` blocks in radius, as a clip-path. */
+const blob = (x: number, y: number, r: number, block: number, rough: number[]) => {
+  const right: string[] = [];
+  const left: string[] = [];
+  for (let row = -r; row < r; row++) {
+    const half = Math.max(0, Math.round(Math.sqrt(r * r - (row + 0.5) ** 2)) - rough[row + rough.length / 2]) * block;
+    for (const edge of [row, row + 1]) {
+      right.push(`${x + half}px ${y + edge * block}px`);
+      left.unshift(`${x - half}px ${y + edge * block}px`);
+    }
+  }
+  return `polygon(${[...right, ...left].join(",") || "0 0"})`;
+};
+
+const flipTheme = () => {
   const root = document.documentElement;
   const light = root.dataset.theme !== "light";
   root.dataset.theme = light ? "light" : "dark";
@@ -380,13 +394,44 @@ document.querySelector("#theme")!.addEventListener("click", () => {
   } catch {}
   readColors();
   start();
+  return light;
+};
+
+// Light spreads out of the switch in blocks, and drains back into it.
+const themeButton = document.querySelector("#theme")!;
+themeButton.addEventListener("click", async () => {
+  if (still.matches || !document.startViewTransition) return void flipTheme();
+  const box = themeButton.getBoundingClientRect();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  let light = false;
+  const transition = document.startViewTransition(() => void (light = flipTheme()));
+  try {
+    await transition.ready;
+  } catch {
+    return; // skipped, e.g. by a second click; the theme has still changed
+  }
+  const block = size * 3;
+  const reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const full = Math.ceil(reach / block) + 3;
+  const rough = Array.from({ length: full * 2 }, () => Math.floor(Math.random() * 3));
+  const frames = Array.from({ length: 45 }, (_, i) => ({
+    clipPath: blob(x, y, Math.round(full * (i / 44) ** 1.6), block, rough),
+    easing: "step-end", // hold each frame, so blocks pop in rather than slide
+  }));
+  const reveal = document.documentElement.animate(light ? frames : frames.reverse(), {
+    duration: 750,
+    fill: "forwards",
+    pseudoElement: `::view-transition-${light ? "new" : "old"}(root)`,
+  });
+  // Otherwise it stays attached and clips the next change too.
+  transition.finished.finally(() => reveal.cancel());
 });
 
 fetch(CONTRIBUTIONS)
   .then((r) => (r.ok ? r.json() : Promise.reject()))
   .then(({ contributions }: { contributions: { count: number }[] }) => {
     counts = contributions.map((day) => day.count);
-    document.querySelector("#ground-note")!.textContent = groundNote(counts);
     measure();
   })
   .catch(() => {}); // keep the build-time numbers

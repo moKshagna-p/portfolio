@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { PIXELS, ROWS, SCENES, fitText, spell, terrain } from "../src/lib/scenes.ts";
+import { PIXELS, ROWS, SCENES, centered, fitText, spell, terrain } from "../src/lib/scenes.ts";
 
 test("every project has a scene, and every scene has a project", () => {
   const page = readFileSync(new URL("../src/pages/index.astro", import.meta.url), "utf8");
@@ -12,12 +12,13 @@ test("every project has a scene, and every scene has a project", () => {
 });
 
 for (const [name, scene] of Object.entries(SCENES)) {
-  test(`${name} fits the stage and never changes its pixel count`, () => {
+  test(`${name} sits mid-stage and never changes its pixel count`, () => {
     for (const width of [47, 76]) {
-      const count = scene(0, width).length;
+      const mid = centered(scene, width);
+      const count = mid(0, width).length;
       assert.ok(count <= PIXELS, `${count} cells, only ${PIXELS} pixels`);
       for (let t = 0; t < 12; t += 0.05) {
-        const cells = scene(t, width);
+        const cells = mid(t, width);
         assert.equal(cells.length, count);
         const out = cells.find(([x, y]) => !(x >= 0 && x < width && y >= 0 && y < ROWS));
         assert.ok(!out, `(${out}) at ${t}s, width ${width}`);
