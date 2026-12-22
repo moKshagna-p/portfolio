@@ -17,8 +17,8 @@ type Pixel = {
 };
 
 const STEP = 1000 / 120;
-const IDLE = 6000; // before the tour starts
-const STOP = 2300; // at each project on the tour
+const IDLE = 4000; // before the tour starts
+const STOP = 3000; // at each project on the tour
 
 const root = document.documentElement;
 const stage = document.querySelector<HTMLElement>("#stage")!;
@@ -346,6 +346,11 @@ const point = (el: HTMLElement | null, walk = true) => {
   lit?.classList.remove("on");
   lit = el;
   el?.classList.add("on");
+  if (walk) {
+    // Pointing at a link, or at nothing: either way, not at the ground.
+    ground.hover = -1;
+    land.classList.remove("pinned");
+  }
   say(el?.dataset.about ?? intro);
   const name = el?.dataset.scene ?? "";
   const box = el && pageRect(el);
@@ -359,21 +364,16 @@ const point = (el: HTMLElement | null, walk = true) => {
   show(el && SCENES[name], pin && !walk ? pin : x);
 };
 
-/** Looks at the ground at page x: what day it was, and the project if there's a pin. */
+/** Looks at the ground at page x: a project if there's a pin, else what day it was. */
 const visit = (x: number, walk = true) => {
   const { column, pin, text } = ground.at(x);
   ground.hover = column;
   land.classList.toggle("pinned", Boolean(pin));
   const el = pin ? projects.find((p) => p.dataset.scene === pin)! : null;
   if (el !== lit) point(el, false);
-  say(text, false);
+  if (!el) say(text, false);
   if (walk) ground.walk(x);
   start();
-};
-const leaveGround = () => {
-  ground.hover = -1;
-  land.classList.remove("pinned");
-  point(null);
 };
 
 const knock = (p: Pixel, vx: number, vy: number) => {
@@ -414,9 +414,9 @@ const stopTyping = () => {
   clearTimeout(typeTimer);
   typed = "";
 };
-const leave = (delay: number, undo = () => point(null)) => {
+const leave = (delay: number) => {
   clearTimeout(leaveTimer);
-  leaveTimer = window.setTimeout(undo, delay);
+  leaveTimer = window.setTimeout(() => point(null), delay);
 };
 
 for (const el of document.querySelectorAll<HTMLElement>("[data-scene]")) {
@@ -440,7 +440,7 @@ const lookAtGround = (e: PointerEvent) => {
 };
 land.addEventListener("pointermove", lookAtGround);
 land.addEventListener("pointerdown", lookAtGround);
-land.addEventListener("pointerleave", (e) => leave(e.pointerType === "mouse" ? 120 : 2200, leaveGround));
+land.addEventListener("pointerleave", (e) => leave(e.pointerType === "mouse" ? 120 : 2200));
 land.addEventListener("click", (e) => {
   // A finger only looks; the links above are there for opening.
   if (lit instanceof HTMLAnchorElement && (e as PointerEvent).pointerType !== "touch") open(lit.href, "_blank", "noopener");
@@ -479,15 +479,15 @@ addEventListener("keyup", (e) => {
   if (!(e.key in ARROWS) || !steer) return;
   steer = 0;
   ground.walk(ground.walker.x);
-  leave(2200, leaveGround);
+  leave(2200);
 });
 addEventListener("blur", () => (steer = 0));
 
 // --------------------------------------------------------------------- tour
 
 // Like an arcade cabinet: left alone, it walks the year from the start, stops
-// at every project, then jumps for joy hard enough to bring the name down.
-// Any input stops it.
+// at every project, then jumps for joy hard enough to bring the name down, and
+// goes round again. Any input stops it.
 const tour = () => {
   if (scene || document.hidden || scrollY > size * 4) return rest();
   touring = true;
@@ -506,6 +506,7 @@ const tour = () => {
       idleTimer = window.setTimeout(() => {
         touring = false;
         for (const p of pixels) knock(p, (Math.random() - 0.5) * size * 0.3, -Math.random() * size * 0.3);
+        rest(); // and round again
         start();
       }, 430);
     });

@@ -19,10 +19,27 @@ if (!import.meta.env.DEV) {
     .catch(() => {});
 }
 
+// One line each: long enough to say what it is, short enough for a phone.
+const about: Record<string, string> = {
+  musico: "Letterboxd, but for albums.",
+  "letterboxd-CLI": "Your film diary, in the terminal.",
+  cinder: "Your music as a glowing nebula.",
+  LeetBar: "Your LeetCode streak, always in sight.",
+  "f1-cli": "Race day, live in your terminal.",
+  lrc: "Lyrics that keep time with the song.",
+  dotfiles: "My Mac, set up just how I like it.",
+  sailor: "An AI resume agent that can't lie.",
+  "mo-stack": "The skills I teach my coding agents.",
+  opentile: "Tile your Mac's windows with a swipe.",
+  moth: "A small Mac browser with a Rust core.",
+};
+
 // Oldest first, the same order as their pins along the ground. To add one, put
-// its repo and start date in lib/github.json and draw it a scene in lib/scenes.ts.
+// its repo and start date in lib/github.json, describe it above and draw it a
+// scene in lib/scenes.ts.
 const projects = Object.entries(saved.started).map(([name, started]) => ({
   name,
+  about: about[name],
   day: year.counts.length - 1 - Math.round((Date.parse(year.end) - Date.parse(started)) / 864e5),
 }));
 
@@ -34,7 +51,7 @@ const links = [
   ["Discord", "https://discord.com/users/725911458554183680", "discord", "Message me on Discord"],
   ["Email", "mailto:mokshagnareddy45@gmail.com", "email", "mokshagnareddy45@gmail.com"],
 ];
-const description = "I build web apps, terminal tools and native macOS apps.";
+const description = "I build AI agents, web apps and terminal tools.";
 ---
 
 <!doctype html>
@@ -74,9 +91,9 @@ const description = "I build web apps, terminal tools and native macOS apps.";
 
       <ul id="projects" aria-label="Projects">
         {
-          projects.map(({ name, day }) => (
+          projects.map(({ name, about, day }) => (
             <>
-              <li><a href={`${gh}/${name}`} target="_blank" rel="noopener" data-scene={name} data-day={day} data-peg>{name}</a></li>{" "}
+              <li><a href={`${gh}/${name}`} target="_blank" rel="noopener" data-scene={name} data-about={about} data-day={day} data-peg>{name}<span class="sr-only">: {about}</span></a></li>{" "}
             </>
           ))
         }

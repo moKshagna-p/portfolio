@@ -131,7 +131,7 @@ a {
   pointer-events: none;
 }
 
-/* Says what I do, or the handle or date being pointed at.
+/* Says what I do, or describes whatever is being pointed at.
    Always tall enough for the longest text so nothing below it moves. */
 #caption {
   min-height: 2lh;
