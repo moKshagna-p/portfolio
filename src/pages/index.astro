@@ -1,6 +1,7 @@
 ---
 import "../styles/global.css";
 import { Font } from "astro:assets";
+import Signature from "../components/Signature.astro";
 import saved from "../lib/github.json";
 import { CONTRIBUTIONS, ROWS, WORDS, path } from "../lib/scenes";
 
@@ -45,7 +46,7 @@ const projects = Object.entries(saved.started).map(([name, started]) => ({
 
 const total = year.counts.reduce((a, b) => a + b, 0).toLocaleString("en");
 const links = [
-  ["GitHub", gh, "github", `moKshagna-p, ${total} contributions in the last year`],
+  ["GitHub", gh, "github", `${total} contributions in the last year`],
   ["X", "https://x.com/mokshagna_03", "x", "@mokshagna_03"],
   ["LinkedIn", "https://www.linkedin.com/in/mokshagnareddy/", "linkedin", "in/mokshagnareddy"],
   ["Discord", "https://discord.com/users/725911458554183680", "discord", "Message me on Discord"],
@@ -75,6 +76,7 @@ const description = "I build AI agents, web apps and terminal tools.";
     <Font cssVariable="--font-body" preload />
   </head>
   <body>
+    <Signature />
     <main>
       <h1 id="stage" style={`--rows:${ROWS}`}>
         <span class="sr-only">Mokshagna Reddy</span>
