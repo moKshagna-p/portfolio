@@ -2,14 +2,25 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { PIXELS, ROWS, SCENES, centered, fitText, spell, terrain } from "../src/lib/scenes.ts";
+import { PIXELS, ROWS, SCENES, centered, fitText, pinColumns, spell, terrain } from "../src/lib/scenes.ts";
+
+const github = JSON.parse(readFileSync(new URL("../src/lib/github.json", import.meta.url), "utf8"));
 
 test("everything you can point at has a scene, and every scene is used", () => {
   const page = readFileSync(new URL("../src/pages/index.astro", import.meta.url), "utf8");
-  const list = (name) => page.slice(page.indexOf(`const ${name} = [`)).split("];")[0];
-  const names = [...list("projects").matchAll(/^\s+\["([^"]+)"/gm)].map((m) => m[1]);
-  const links = [...list("links").matchAll(/, "([a-z]+)", "/g)].map((m) => m[1]);
+  const names = Object.keys(github.started);
+  const links = [...page.matchAll(/^\s+\["\w+", .*, "([a-z]+)", /gm)].map((m) => m[1]);
   assert.deepEqual([...names, ...links, "lights-on", "lights-off"].sort(), Object.keys(SCENES).sort());
+});
+
+test("pins stay in order, in range and apart", () => {
+  const days = Object.values(github.started)
+    .map((started) => github.counts.length - 1 - (Date.parse(github.end) - Date.parse(started)) / 864e5)
+    .sort((a, b) => a - b);
+  for (const width of [47, 56, 85, 200, 400]) {
+    const at = pinColumns(days, terrain(github.counts, width, 7));
+    at.forEach((c, i) => assert.ok(c < width && (!i || c - at[i - 1] >= 2), `${at} in ${width}`));
+  }
 });
 
 for (const [name, scene] of Object.entries(SCENES)) {
@@ -35,8 +46,10 @@ test("typed text keeps its newest letters and stays within the pixels", () => {
 });
 
 test("terrain copes with no data, quiet years and very wide screens", () => {
-  assert.deepEqual(terrain([], 3, 10), [1, 1, 1]);
-  assert.deepEqual(terrain([0, 0], 2, 10), [1, 1]);
-  assert.equal(Math.max(...terrain([0, 5, 90], 400, 10)), 10);
-  assert.equal(terrain([1, 2, 3], 400, 10).length, 400);
+  const heights = (...args) => terrain(...args).map((c) => c.height);
+  assert.deepEqual(heights([], 3, 10), [1, 1, 1]);
+  assert.deepEqual(heights([0, 0], 2, 10), [1, 1]);
+  assert.equal(Math.max(...heights([0, 5, 90], 400, 10)), 10);
+  // No day is lost or counted twice when several share a column.
+  assert.equal(terrain(github.counts, 85, 7).reduce((n, c) => n + c.count, 0), github.counts.reduce((a, b) => a + b));
 });

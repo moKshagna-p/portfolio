@@ -1,42 +1,39 @@
 ---
 import "../styles/global.css";
 import { Font } from "astro:assets";
-import saved from "../lib/contributions.json";
+import saved from "../lib/github.json";
 import { CONTRIBUTIONS, ROWS, WORDS, path } from "../lib/scenes";
 
 const gh = "https://github.com/moKshagna-p";
 
-// Each name needs a matching scene in lib/scenes.ts
-const projects = [
-  ["musico", "Letterboxd, for music."],
-  ["sailor", "Honest AI resume tailoring, without invented claims."],
-  ["opentile", "A native tiling window manager for macOS, built around trackpad gestures."],
-  ["moth", "A native macOS browser built with Rust, SwiftUI and WebKit."],
-  ["cinder", "Music visualization from your terminal."],
-  ["lrc", "Synced Apple Music lyrics, full screen in your terminal, with album art."],
-  ["letterboxd-CLI", "Letterboxd in your terminal."],
-  ["f1-cli", "F1 in your terminal."],
-  ["LeetBar", "LeetCode solved counts and streaks, in the macOS menu bar."],
-  ["mo-stack", "A smarter agentic workflow."],
-  ["dotfiles", "My macOS setup."],
-];
+let year = { end: saved.end, counts: saved.counts };
 
+// The API rate-limits and times out, so a build falls back to the saved copy
+// and dev always uses it.
+if (!import.meta.env.DEV) {
+  await fetch(CONTRIBUTIONS, { signal: AbortSignal.timeout(10000) })
+    .then((r) => (r.ok ? r.json() : Promise.reject()))
+    .then(({ contributions }) => {
+      year = { end: contributions.at(-1).date, counts: contributions.map((day: { count: number }) => day.count) };
+    })
+    .catch(() => {});
+}
+
+// Oldest first, the same order as their pins along the ground. To add one, put
+// its repo and start date in lib/github.json and draw it a scene in lib/scenes.ts.
+const projects = Object.entries(saved.started).map(([name, started]) => ({
+  name,
+  day: year.counts.length - 1 - Math.round((Date.parse(year.end) - Date.parse(started)) / 864e5),
+}));
+
+const total = year.counts.reduce((a, b) => a + b, 0).toLocaleString("en");
 const links = [
-  ["GitHub", gh, "github", "moKshagna-p"],
+  ["GitHub", gh, "github", `moKshagna-p, ${total} contributions in the last year`],
   ["X", "https://x.com/mokshagna_03", "x", "@mokshagna_03"],
   ["LinkedIn", "https://www.linkedin.com/in/mokshagnareddy/", "linkedin", "in/mokshagnareddy"],
-  ["Discord", "https://discord.com/users/725911458554183680", "discord", "Message me on Discord."],
+  ["Discord", "https://discord.com/users/725911458554183680", "discord", "Message me on Discord"],
   ["Email", "mailto:mokshagnareddy45@gmail.com", "email", "mokshagnareddy45@gmail.com"],
 ];
-// The API rate-limits and times out, so builds fall back to a saved copy and
-// dev always uses it. The browser refreshes the numbers either way.
-const counts: number[] = import.meta.env.DEV
-  ? saved
-  : await fetch(CONTRIBUTIONS, { signal: AbortSignal.timeout(10000) })
-      .then((r) => r.json())
-      .then((data) => data.contributions.map((day: { count: number }) => day.count))
-      .catch(() => saved);
-
 const description = "I build web apps, terminal tools and native macOS apps.";
 ---
 
@@ -73,13 +70,13 @@ const description = "I build web apps, terminal tools and native macOS apps.";
         }
       </h1>
 
-      <p id="caption">{description}<br />Right now I'm building musico.</p>
+      <p id="caption">{description}</p>
 
       <ul id="projects" aria-label="Projects">
         {
-          projects.map(([name, about]) => (
+          projects.map(({ name, day }) => (
             <>
-              <li><a href={`${gh}/${name}`} target="_blank" rel="noopener" data-scene={name} data-about={about} data-peg>{name}<span class="sr-only">: {about}</span></a></li>{" "}
+              <li><a href={`${gh}/${name}`} target="_blank" rel="noopener" data-scene={name} data-day={day} data-peg>{name}</a></li>{" "}
             </>
           ))
         }
@@ -96,7 +93,7 @@ const description = "I build web apps, terminal tools and native macOS apps.";
       }
       <button id="theme" type="button" data-scene="lights-on"><span class="to-light">Lights on</span><span class="to-dark">Lights off</span></button>
     </nav>
-    <svg id="ground" data-counts={JSON.stringify(counts)} preserveAspectRatio="xMinYMax meet" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor"></path></svg>
+    <div id="ground" data-year={JSON.stringify(year)} aria-hidden="true"></div>
     <canvas id="pixels" aria-hidden="true" hidden></canvas>
 
     <script>

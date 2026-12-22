@@ -1,6 +1,7 @@
 :root {
   color-scheme: dark;
   --cols: 47;
+  --text: clamp(1.0625rem, min(0.75rem + 1.05vw, 2.85svh), 1.75rem);
   --bg: #000000;
   --fg: #ffffff;
   --soft: #949494;
@@ -130,12 +131,12 @@ a {
   pointer-events: none;
 }
 
-/* Introduces the page, then describes whatever is being pointed at. Always
-   tall enough for the longest text so nothing below it moves. */
+/* Says what I do, or the handle or date being pointed at.
+   Always tall enough for the longest text so nothing below it moves. */
 #caption {
-  min-height: 3lh;
+  min-height: 2lh;
   margin: 1rem 0 0;
-  font-size: clamp(1.125rem, 0.95rem + 0.45vw, 1.5rem);
+  font-size: var(--text);
   text-wrap: balance;
 }
 
@@ -143,7 +144,7 @@ a {
 #projects {
   margin: 1.5rem 0 0;
   padding: 0;
-  font-size: clamp(1.5rem, 1.05rem + 1.7vw, 2.5rem);
+  font-size: clamp(1.5rem, min(1.05rem + 1.7vw, 5svh), 2.75rem);
   line-height: 1.5;
   list-style: none;
   text-wrap: balance;
@@ -180,7 +181,7 @@ nav {
   flex-wrap: wrap;
   justify-content: center;
   gap: 0 1.5rem;
-  padding: 2rem 0;
+  padding: 2rem 0 0;
 }
 
 nav a,
@@ -205,17 +206,22 @@ nav .on {
   display: none;
 }
 
+/* Where the ground is walked on. The canvas draws it. */
 #ground {
-  display: block;
   flex: none;
-  width: 100%;
-  height: calc(7 * var(--px));
-  color: var(--ground);
+  height: calc(11 * var(--px));
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#ground.pinned {
+  cursor: pointer;
 }
 
 @media (min-width: 640px) {
   #caption {
-    min-height: 2lh;
+    min-height: 1lh;
     margin: 0;
   }
 }

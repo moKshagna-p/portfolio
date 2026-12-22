@@ -1,9 +1,9 @@
-// Runs the name. Its pixels rise out of the ground on load, turn into whatever
-// is being pointed at, spell what you type, and fall down the page when hit.
-// Left alone, it demos itself.
-import { ART, CONTRIBUTIONS, PIXELS, SCENES, WORDS, canType, centered, fitText, path, spell, terrain, type Cell, type Scene } from "./scenes";
+// Runs the page. The name's pixels rise out of the ground on load, turn into
+// whatever is being pointed at, spell what you type, and fall when hit. The
+// walker goes wherever you point. Left alone, it tours the year by itself.
+import { ground, type RGB, type Year } from "./ground";
+import { ART, CONTRIBUTIONS, PIXELS, SCENES, WORDS, canType, centered, fitText, spell, type Scene } from "./scenes";
 
-type RGB = [number, number, number];
 type Pixel = {
   hx: number; hy: number; // home
   x: number; y: number; // centre, in page pixels
@@ -17,23 +17,25 @@ type Pixel = {
 };
 
 const STEP = 1000 / 120;
-const GROUND_ROWS = 7;
+const IDLE = 6000; // before the tour starts
+const STOP = 2300; // at each project on the tour
 
-const IDLE = 5000; // before the demo starts
-const DEMO_BEAT = 2600; // per project
-
+const root = document.documentElement;
 const stage = document.querySelector<HTMLElement>("#stage")!;
 const words = [...stage.querySelectorAll("svg")];
-const ground = document.querySelector<SVGSVGElement>("#ground")!;
+const land = document.querySelector<HTMLElement>("#ground")!;
 const caption = document.querySelector<HTMLElement>("#caption")!;
-const intro = caption.innerHTML;
-const projects = [...document.querySelectorAll<HTMLElement>("#projects a")];
+const intro = caption.textContent!;
 const canvas = document.querySelector<HTMLCanvasElement>("#pixels")!;
 const ctx = canvas.getContext("2d")!;
 const still = matchMedia("(prefers-reduced-motion: reduce)");
+// In the order they were started, which is also left to right on the ground.
+const projects = [...document.querySelectorAll<HTMLElement>("[data-day]")].sort(
+  (a, b) => Number(a.dataset.day) - Number(b.dataset.day),
+);
 
 console.log(
-  `%c${ART}\n\n%cyou found the console.\nhit my name, then type something.\nsay hi → mokshagnareddy45@gmail.com`,
+  `%c${ART}\n\n%cyou found the console.\nhit my name, type something, or use the arrow keys.\nsay hi → mokshagnareddy45@gmail.com`,
   "font-family:monospace;line-height:1",
   "font-family:monospace;color:#8a8a8a",
 );
@@ -44,20 +46,21 @@ const pixels: Pixel[] = Array.from({ length: PIXELS }, () => ({
 }));
 let byX: Pixel[] = [];
 let size = 10;
+let dpr = 1;
 let origin = { x: 0, y: 0 };
 let columns = 76;
-let counts: number[] = JSON.parse(ground.dataset.counts!);
-let heights: number[] = [];
-let groundY = 0;
+let year: Year = JSON.parse(land.dataset.year!);
 let pegs: DOMRect[] = [];
 let fg: RGB = [255, 255, 255];
-let dim: RGB = [138, 138, 138];
+let dim: RGB = [61, 61, 61];
 
 let scene: Scene | null = null;
 let order: number[] = []; // pixel → cell of the current scene
 let sceneTime = 0;
 let pointer: { x: number; y: number } | null = null;
+let lit: HTMLElement | null = null; // what's being pointed at
 let typed = "";
+let steer = 0; // arrow keys: -1, 0 or 1
 let running = false;
 let last = 0;
 let acc = 0;
@@ -65,7 +68,9 @@ let leaveTimer = 0;
 let healTimer = 0;
 let typeTimer = 0;
 let idleTimer = 0;
-let demo = -1; // project being shown off, or -1
+let touring = false;
+
+// ---------------------------------------------------------------- measuring
 
 const parsed = new Map<string, RGB>();
 const hex = (color: string): RGB => {
@@ -76,11 +81,19 @@ const hex = (color: string): RGB => {
   }
   return rgb;
 };
+const paintOf = (color?: string) => (!color ? fg : color === "dim" ? dim : hex(color));
 
 const readColors = () => {
-  const css = getComputedStyle(document.documentElement);
-  fg = hex(css.getPropertyValue("--fg").trim());
-  dim = hex(css.getPropertyValue("--unlit").trim());
+  const css = getComputedStyle(root);
+  const read = (name: string) => hex(css.getPropertyValue(name).trim());
+  fg = read("--fg");
+  dim = read("--unlit");
+  ground.colors = { fg, soft: read("--soft"), earth: read("--ground"), light: root.dataset.theme === "light" };
+  for (const pin of ground.pins) {
+    const color = SCENES[pin.name](2, 76).find(([, , c]) => c && c !== "dim")?.[2];
+    pin.color = paintOf(color);
+  }
+  ground.stacks.forEach((s, i) => (s.rgb = [...ground.tint(s, i)]));
 };
 
 const pageRect = (el: Element) => {
@@ -88,8 +101,8 @@ const pageRect = (el: Element) => {
   return new DOMRect(r.x + scrollX, r.y + scrollY, r.width, r.height);
 };
 
-const measure = () => {
-  const dpr = Math.min(devicePixelRatio || 1, 2);
+const measure = (grow = false) => {
+  dpr = Math.min(devicePixelRatio || 1, 2);
   canvas.width = document.body.clientWidth * dpr;
   canvas.height = document.body.clientHeight * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -111,22 +124,17 @@ const measure = () => {
     }
   });
   byX = [...pixels].sort((a, b) => a.hx - b.hx);
-
   pegs = [...document.querySelectorAll("[data-peg]")].map(pageRect).filter((r) => r.width);
-  const g = pageRect(ground);
-  groundY = g.bottom;
-  heights = terrain(counts, Math.ceil(g.width / size), GROUND_ROWS);
-  ground.setAttribute("viewBox", `0 0 ${g.width / size} ${GROUND_ROWS}`);
-  ground.firstElementChild!.setAttribute(
-    "d",
-    path(heights.flatMap((h, x) => Array.from({ length: h }, (_, y): Cell => [x, GROUND_ROWS - 1 - y]))),
-  );
+
+  const g = pageRect(land);
+  ground.layout(size, g.width, g.bottom, year, grow);
+  if (!running) {
+    ground.walker.y = ground.top(ground.walker.x);
+    draw(1);
+  }
 };
 
-const groundAt = (x: number) => {
-  const h = heights[Math.min(Math.max(Math.floor(x / size), 0), heights.length - 1)] ?? 1;
-  return groundY - h * size;
-};
+// ------------------------------------------------------------------ physics
 
 const collide = (p: Pixel, r: number, right: number) => {
   const vx = p.x - p.px;
@@ -153,6 +161,14 @@ const collide = (p: Pixel, r: number, right: number) => {
     }
   }
 
+  // The walker boots whatever is in the way.
+  const w = ground.walker;
+  if (w.speed && Math.abs(p.x - w.x) < size * 1.9 && Math.abs(p.y - w.y + size * 1.5) < size * 2) {
+    p.px = p.x - Math.sign(w.speed) * size * (0.12 + Math.random() * 0.12);
+    p.py = p.y + size * (0.08 + Math.random() * 0.12);
+    return;
+  }
+
   if (p.x < r || p.x > right - r) {
     p.x = Math.min(Math.max(p.x, r), right - r);
     p.px = p.x + vx * 0.4;
@@ -160,13 +176,13 @@ const collide = (p: Pixel, r: number, right: number) => {
   // Cliffs first (from the side), then the floor of the column it's over.
   for (const side of [-1, 1]) {
     const edge = p.x + side * r;
-    if (p.y + r > groundAt(edge) + size * 0.6 && p.py + r > groundAt(edge) && groundAt(edge) < groundAt(p.x)) {
-      const wall = (Math.floor(edge / size) + (side < 0 ? 1 : 0)) * size;
-      p.x = wall - side * r;
+    const top = ground.top(edge);
+    if (p.y + r > top + size * 0.6 && p.py + r > top && top < ground.top(p.x)) {
+      p.x = (Math.floor(edge / size) + (side < 0 ? 1 : 0)) * size - side * r;
       p.px = p.x + vx * 0.3;
     }
   }
-  const floor = groundAt(p.x);
+  const floor = ground.top(p.x);
   if (p.y + r > floor) {
     p.y = floor - r;
     p.py = p.y + vy * 0.3;
@@ -175,16 +191,18 @@ const collide = (p: Pixel, r: number, right: number) => {
 };
 
 const simulate = () => {
+  const right = document.body.clientWidth;
+  if (steer) ground.walk(ground.walker.x + steer * size * 8, 0.75);
+  let moving = ground.step(right) || Boolean(scene) || steer !== 0;
+
   const cells = scene?.(sceneTime, columns);
   sceneTime += STEP / 1000;
   const reach = size * 7;
-  let moving = Boolean(scene);
-
   byX.forEach((p, i) => {
     const cell = cells?.[order[i]];
     const waiting = p.wait > 0;
     if (waiting) p.wait--;
-    else p.goal = cell?.[2] ? (cell[2] === "dim" ? dim : hex(cell[2])) : fg;
+    else p.goal = paintOf(cell?.[2]);
     for (let c = 0; c < 3; c++) p.rgb[c] += (p.goal[c] - p.rgb[c]) * 0.09;
 
     let vx = p.x - p.px;
@@ -238,24 +256,20 @@ const simulate = () => {
       b.y += dy * push;
     }
   }
-  const right = document.body.clientWidth;
   for (const p of loose) collide(p, size / 2, right);
   return moving;
 };
 
+const snap = (n: number) => Math.round(n * dpr) / dpr;
+
 const draw = (blend: number) => {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ground.draw(ctx, snap);
   const s = size * 0.92;
   for (const p of pixels) {
     ctx.fillStyle = `rgb(${p.rgb.map(Math.round).join(" ")})`;
-    ctx.fillRect(p.px + (p.x - p.px) * blend - s / 2, p.py + (p.y - p.py) * blend - s / 2, s, s);
+    ctx.fillRect(snap(p.px + (p.x - p.px) * blend - s / 2), snap(p.py + (p.y - p.py) * blend - s / 2), s, s);
   }
-};
-
-/** Canvas and SVG never show the name at the same time. */
-const showCanvas = (on: boolean) => {
-  canvas.hidden = !on;
-  stage.classList.toggle("live", on);
 };
 
 const frame = (now: number) => {
@@ -266,10 +280,10 @@ const frame = (now: number) => {
     moving = simulate();
     acc -= STEP;
   }
+  if (steer) visit(ground.walker.x, false);
   draw(acc / STEP);
-  if (moving) return void requestAnimationFrame(frame);
-  running = false;
-  showCanvas(false);
+  running = moving;
+  if (moving) requestAnimationFrame(frame);
 };
 
 const start = () => {
@@ -280,33 +294,35 @@ const start = () => {
       const cell = cells?.[order[i]];
       p.x = p.px = cell ? origin.x + (cell[0] + 0.46) * size : p.hx;
       p.y = p.py = cell ? origin.y + (cell[1] + 0.46) * size : p.hy;
-      p.rgb = [...(cell?.[2] ? (cell[2] === "dim" ? dim : hex(cell[2])) : fg)];
+      p.rgb = [...paintOf(cell?.[2])];
     });
+    const w = ground.walker;
+    if (w.goal !== null) w.x = Math.min(Math.max(w.goal, size * 1.5), document.body.clientWidth - size * 1.5);
+    w.goal = null;
+    w.y = ground.top(w.x);
+    ground.stacks.forEach((s, i) => (s.rgb = [...ground.tint(s, i)]));
+    for (const pin of ground.pins) pin.up = ground.lift(pin);
     draw(1);
-    showCanvas(Boolean(scene));
     return;
   }
   if (running) return;
   running = true;
-  for (const p of pixels) p.rgb = [...fg];
   last = performance.now();
   acc = 0;
-  draw(1);
-  showCanvas(true);
   requestAnimationFrame(frame);
 };
+
+// ----------------------------------------------------------- what's showing
 
 const heal = () => {
   clearTimeout(healTimer);
   for (const p of pixels) p.loose = false;
 };
 
-/** Text under the name; null puts the introduction back. */
-const say = (text: string | null) => {
-  if (text === null ? caption.innerHTML === intro : caption.textContent === text) return;
-  if (text === null) caption.innerHTML = intro;
-  else caption.textContent = text;
-  if (!still.matches) caption.animate({ opacity: [0, 1] }, { duration: 260, easing: "ease-out" });
+const say = (text: string, fade = true) => {
+  if (caption.textContent === text) return;
+  caption.textContent = text;
+  if (fade && !still.matches) caption.animate({ opacity: [0, 1] }, { duration: 260, easing: "ease-out" });
 };
 
 /** Changes ripple outwards from page position `from`; without one, all at once. */
@@ -323,6 +339,41 @@ const show = (next: Scene | null, from?: number) => {
     order = byX.map((_, i) => sorted[Math.floor((i * sorted.length) / byX.length)]);
   }
   start();
+};
+
+/** Everything that happens when something is pointed at; null undoes it. */
+const point = (el: HTMLElement | null, walk = true) => {
+  lit?.classList.remove("on");
+  lit = el;
+  el?.classList.add("on");
+  say(el?.dataset.about ?? intro);
+  const name = el?.dataset.scene ?? "";
+  const box = el && pageRect(el);
+  const x = box ? box.x + box.width / 2 : origin.x + (columns * size) / 2;
+  const pin = ground.pinX(name);
+  ground.raised = pin ? name : "";
+  ground.paint(name === "github", x);
+  if (el && walk) ground.walk(pin ?? x);
+  // Walking past a pin shouldn't tidy up the mess on the floor.
+  if (el && !walk && pixels.some((p) => p.loose)) return;
+  show(el && SCENES[name], pin && !walk ? pin : x);
+};
+
+/** Looks at the ground at page x: what day it was, and the project if there's a pin. */
+const visit = (x: number, walk = true) => {
+  const { column, pin, text } = ground.at(x);
+  ground.hover = column;
+  land.classList.toggle("pinned", Boolean(pin));
+  const el = pin ? projects.find((p) => p.dataset.scene === pin)! : null;
+  if (el !== lit) point(el, false);
+  say(text, false);
+  if (walk) ground.walk(x);
+  start();
+};
+const leaveGround = () => {
+  ground.hover = -1;
+  land.classList.remove("pinned");
+  point(null);
 };
 
 const knock = (p: Pixel, vx: number, vy: number) => {
@@ -348,10 +399,7 @@ const hit = (x: number, y: number) => {
   }
 };
 
-readColors();
-measure();
-new ResizeObserver(measure).observe(document.body);
-document.fonts.ready.then(measure);
+// -------------------------------------------------------------------- input
 
 stage.addEventListener("pointerdown", (e) => hit(e.pageX, e.pageY));
 stage.addEventListener("pointermove", (e) => {
@@ -362,26 +410,20 @@ stage.addEventListener("pointermove", (e) => {
 });
 stage.addEventListener("pointerleave", () => (pointer = null));
 
-let lit: HTMLElement | null = null;
-const point = (el: HTMLElement | null) => {
-  lit?.classList.remove("on");
-  lit = el;
-  el?.classList.add("on");
-  say(el?.dataset.about ?? null);
-  const box = el && pageRect(el);
-  show(el && SCENES[el.dataset.scene!], box ? box.x + box.width / 2 : origin.x + (columns * size) / 2);
+const stopTyping = () => {
+  clearTimeout(typeTimer);
+  typed = "";
+};
+const leave = (delay: number, undo = () => point(null)) => {
+  clearTimeout(leaveTimer);
+  leaveTimer = window.setTimeout(undo, delay);
 };
 
 for (const el of document.querySelectorAll<HTMLElement>("[data-scene]")) {
   const enter = () => {
-    clearTimeout(typeTimer);
-    typed = "";
-    demo = -1;
+    stopTyping();
+    stopTour(false);
     point(el);
-  };
-  const leave = (delay: number) => {
-    clearTimeout(leaveTimer);
-    leaveTimer = window.setTimeout(() => point(null), delay);
   };
   el.addEventListener("pointerenter", enter);
   // A finger lifts straight away, so give the picture time to be seen.
@@ -390,44 +432,39 @@ for (const el of document.querySelectorAll<HTMLElement>("[data-scene]")) {
   el.addEventListener("blur", () => leave(120));
 }
 
-// Like an arcade cabinet: left alone, it plays through every project once and
-// ends by falling apart. Any input stops it.
-const playDemo = () => {
-  if (demo < 0 && (scene || document.hidden || scrollY > size * 4)) return void rest();
-  if (++demo < projects.length) {
-    point(projects[demo]);
-    idleTimer = window.setTimeout(playDemo, DEMO_BEAT);
-    return;
-  }
-  demo = -1;
-  point(null);
-  idleTimer = window.setTimeout(() => {
-    start();
-    for (const p of pixels) knock(p, (Math.random() - 0.5) * size * 0.3, -Math.random() * size * 0.35);
-  }, 1600);
+const lookAtGround = (e: PointerEvent) => {
+  stopTyping();
+  stopTour(false);
+  clearTimeout(leaveTimer);
+  visit(e.pageX);
 };
-const rest = () => {
-  clearTimeout(idleTimer);
-  if (!still.matches) idleTimer = window.setTimeout(playDemo, IDLE);
-};
-const wake = () => {
-  if (demo >= 0) {
-    demo = -1;
-    point(null);
-  }
-  rest();
-};
-for (const type of ["pointermove", "pointerdown", "keydown", "scroll", "focusin"]) {
-  addEventListener(type, wake, { passive: true });
-}
+land.addEventListener("pointermove", lookAtGround);
+land.addEventListener("pointerdown", lookAtGround);
+land.addEventListener("pointerleave", (e) => leave(e.pointerType === "mouse" ? 120 : 2200, leaveGround));
+land.addEventListener("click", (e) => {
+  // A finger only looks; the links above are there for opening.
+  if (lit instanceof HTMLAnchorElement && (e as PointerEvent).pointerType !== "touch") open(lit.href, "_blank", "noopener");
+  else ground.jump();
+});
 
+const ARROWS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1 };
 addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key in ARROWS && !still.matches) {
+    stopTyping();
+    clearTimeout(leaveTimer);
+    steer = ARROWS[e.key];
+    return start();
+  }
+  if (e.key === "ArrowUp") {
+    ground.jump();
+    return start();
+  }
   if (e.key === "Backspace" && typed) typed = typed.slice(0, -1);
   else if (e.key.length === 1 && canType(e.key) && (typed || e.key !== " ")) typed = fitText(typed + e.key, columns);
   else return;
   if (e.key === " ") {
-    if (e.target instanceof HTMLElement && e.target.matches("button, summary")) return;
+    if (e.target instanceof HTMLElement && e.target.matches("button")) return;
     e.preventDefault(); // it's a space in a word, not a page scroll
   }
   clearTimeout(typeTimer);
@@ -438,11 +475,65 @@ addEventListener("keydown", (e) => {
     show(null);
   }, 2500);
 });
+addEventListener("keyup", (e) => {
+  if (!(e.key in ARROWS) || !steer) return;
+  steer = 0;
+  ground.walk(ground.walker.x);
+  leave(2200, leaveGround);
+});
+addEventListener("blur", () => (steer = 0));
+
+// --------------------------------------------------------------------- tour
+
+// Like an arcade cabinet: left alone, it walks the year from the start, stops
+// at every project, then jumps for joy hard enough to bring the name down.
+// Any input stops it.
+const tour = () => {
+  if (scene || document.hidden || scrollY > size * 4) return rest();
+  touring = true;
+  const stop = (i: number) => {
+    if (!touring) return;
+    if (i < projects.length) {
+      ground.walk(ground.pinX(projects[i].dataset.scene!)!, 0.45, () => {
+        point(projects[i], false);
+        idleTimer = window.setTimeout(() => stop(i + 1), STOP);
+      });
+      return start();
+    }
+    point(null);
+    ground.walk(document.body.clientWidth, 0.45, () => {
+      ground.jump();
+      idleTimer = window.setTimeout(() => {
+        touring = false;
+        for (const p of pixels) knock(p, (Math.random() - 0.5) * size * 0.3, -Math.random() * size * 0.3);
+        start();
+      }, 430);
+    });
+    start();
+  };
+  ground.walk(0, 1.4, () => stop(0));
+  start();
+};
+const rest = () => {
+  clearTimeout(idleTimer);
+  if (!still.matches) idleTimer = window.setTimeout(tour, IDLE);
+};
+const stopTour = (reset = true) => {
+  if (touring) {
+    touring = false;
+    ground.walk(ground.walker.x);
+    if (reset) point(null);
+  }
+  rest();
+};
+for (const type of ["pointermove", "pointerdown", "keydown", "scroll", "focusin"]) {
+  addEventListener(type, () => stopTour(), { passive: true });
+}
+
+// ------------------------------------------------------------- light switch
 
 const themeButton = document.querySelector<HTMLElement>("#theme")!;
-const labelSwitch = () => {
-  themeButton.dataset.scene = document.documentElement.dataset.theme === "light" ? "lights-off" : "lights-on";
-};
+const labelSwitch = () => (themeButton.dataset.scene = root.dataset.theme === "light" ? "lights-off" : "lights-on");
 labelSwitch();
 
 /** A blocky circle, `r` blocks in radius, as a clip-path. */
@@ -460,16 +551,16 @@ const blob = (x: number, y: number, r: number, block: number, rough: number[]) =
 };
 
 const flipTheme = () => {
-  const root = document.documentElement;
   const light = root.dataset.theme !== "light";
   root.dataset.theme = light ? "light" : "dark";
   try {
     localStorage.setItem("theme", root.dataset.theme);
   } catch {}
   readColors();
-  start();
   labelSwitch();
+  for (const p of pixels) p.rgb = [...fg];
   if (lit === themeButton) point(themeButton);
+  draw(1); // so the snapshot of the new page has the new colours
   return light;
 };
 
@@ -494,7 +585,7 @@ themeButton.addEventListener("click", async () => {
     clipPath: blob(x, y, Math.round(full * (i / 44) ** 1.6), block, rough),
     easing: "step-end", // hold each frame, so blocks pop in rather than slide
   }));
-  const reveal = document.documentElement.animate(light ? frames : frames.reverse(), {
+  const reveal = root.animate(light ? frames : frames.reverse(), {
     duration: 750,
     fill: "forwards",
     pseudoElement: `::view-transition-${light ? "new" : "old"}(root)`,
@@ -503,23 +594,51 @@ themeButton.addEventListener("click", async () => {
   transition.finished.finally(() => reveal.cancel());
 });
 
+// ------------------------------------------------------------------ opening
+
+ground.pins = projects.map((el) => ({
+  name: el.dataset.scene!, day: Number(el.dataset.day), color: fg, column: 0, up: 3,
+}));
+readColors();
+for (const p of pixels) p.rgb = [...fg];
+measure(!still.matches);
+
+// The year grows from left to right, gives up its pixels to spell the name, and
+// someone walks in and stops at whatever is being built right now.
+const now = () => ground.walk(ground.pinX("musico")!, 0.8);
+if (still.matches) {
+  now();
+} else {
+  const right = document.body.clientWidth;
+  for (const p of pixels) {
+    p.x = p.px = p.tx = (Math.floor((Math.random() * right) / size) + 0.5) * size;
+    p.y = p.py = p.ty = ground.base + size;
+    p.goal = fg;
+    p.wait = 15 + (p.x / right) * 75 + Math.random() * 25;
+  }
+  ground.walker.y = ground.base - size;
+  setTimeout(() => {
+    now();
+    start();
+  }, 1100);
+}
+start();
+stage.classList.add("live");
+canvas.hidden = false;
+root.classList.remove("intro");
+rest();
+
+new ResizeObserver(() => measure()).observe(document.body);
+document.fonts.ready.then(() => measure());
+
 fetch(CONTRIBUTIONS)
   .then((r) => (r.ok ? r.json() : Promise.reject()))
-  .then(({ contributions }: { contributions: { count: number }[] }) => {
-    counts = contributions.map((day) => day.count);
-    measure();
+  .then(({ contributions }: { contributions: { date: string; count: number }[] }) => {
+    const shift = Math.round((Date.parse(contributions.at(-1)!.date) - Date.parse(year.end)) / 864e5);
+    const longer = contributions.length - year.counts.length;
+    for (const pin of ground.pins) pin.day += longer - shift; // the window moved on
+    year = { end: contributions.at(-1)!.date, counts: contributions.map((day) => day.count) };
+    measure(true);
+    start();
   })
   .catch(() => {}); // keep the build-time numbers
-
-// The name is made of the ground: its pixels start there and rise into place.
-if (!still.matches) {
-  for (const p of pixels) {
-    p.x = p.px = p.tx = (Math.floor((Math.random() * document.body.clientWidth) / size) + 0.5) * size;
-    p.y = p.py = p.ty = groundAt(p.x) - size / 2;
-    p.goal = fg;
-    p.wait = 20 + (Math.abs(p.hx - origin.x - (columns * size) / 2) / size) * 0.9 + Math.random() * 25;
-  }
-  start();
-}
-document.documentElement.classList.remove("intro");
-rest();

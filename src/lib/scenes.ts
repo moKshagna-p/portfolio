@@ -202,6 +202,12 @@ const float = (rows: string[], color?: string): Scene => {
   return (t) => cells.map(([x, y, c]) => [x, y + Math.round(Math.sin(t * 2.2) * 0.8), c]);
 };
 
+const OCTOCAT = [
+  ".##...........##.", ".####.......####.", ".###############.", ".###############.", "#################",
+  "###...........###", "##.............##", "##.............##", "##.............##", "##.............##",
+  "###...........###", ".###############.", "...###########...", "......#####......", "......#####......",
+  "......#####......", "......#.#.#......",
+];
 const BULB = [
   "...#####...", "..#######..", ".#########.", "###########", "###########", "###########",
   "###########", ".#########.", ".#########.", "..#######..", "...#####...",
@@ -214,11 +220,14 @@ const bulb = (glow: (t: number) => string): Scene => (t) => [
 
 // The links under the projects.
 Object.assign(SCENES, {
-  github: float([
-    ".##.........##.", ".###.......###.", ".#############.", "###############", "###############",
-    "###..#####..###", "###..#####..###", "###############", ".#############.", "...#########...",
-    "##...#####.....", ".###.#####.....", ".....#####.....",
-  ]),
+  // The octocat, wagging its tail and blinking.
+  github: (t) => {
+    const blink = t % 2.6 > 2.42;
+    const eyes = [3, 4, 12, 13].flatMap((x) => [[x, blink ? 9 : 7], [x, blink ? 9 : 8], [x, 9]] as Cell[]);
+    const sway = Math.sin(t * 6);
+    const tail = range(6).map((i): Cell => [5 - i, 15 + Math.round(Math.sin(i * 0.9 + t * 6) * 0.9 - i * 0.25 * sway)]);
+    return [...bitmap(OCTOCAT, 0, 0), ...eyes, ...tail];
+  },
   x: float([
     "###........##", ".###......##.", "..###....##..", "...###..##...", "....#####....", ".....###.....",
     ".....####....", "....##.###...", "...##...###..", "..##.....###.", ".##.......###",
@@ -282,16 +291,28 @@ export const centered = (scene: Scene, width: number): Scene => {
   return (t, w) => scene(t, w).map(([x, y, color]) => [x + shift, y, color]);
 };
 
-/** Averages daily counts into `columns` heights between 1 and `max`. */
-export const terrain = (counts: number[], columns: number, max: number) => {
-  if (!counts.length) return range(columns).map(() => 1);
-  const averages = range(columns).map((c) => {
+/** Some consecutive days of contributions; `from` and `to` are inclusive indexes. */
+export type Column = { from: number; to: number; count: number; height: number };
+
+/** Groups daily counts into `columns` stacks between 1 and `max` high. */
+export const terrain = (counts: number[], columns: number, max: number): Column[] => {
+  const groups = range(columns).map((c) => {
     const from = Math.floor((c * counts.length) / columns);
-    const to = Math.max(from + 1, Math.floor(((c + 1) * counts.length) / columns));
-    return counts.slice(from, to).reduce((a, b) => a + b, 0) / (to - from);
+    const to = Math.max(from, Math.floor(((c + 1) * counts.length) / columns) - 1);
+    return { from, to, count: counts.slice(from, to + 1).reduce((a, b) => a + b, 0) };
   });
-  const peak = Math.max(...averages, 1);
-  return averages.map((n) => 1 + Math.round((max - 1) * Math.sqrt(n / peak)));
+  const average = (g: { from: number; to: number; count: number }) => g.count / (g.to - g.from + 1);
+  const peak = Math.max(...groups.map(average), 1);
+  return groups.map((g) => ({ ...g, height: 1 + Math.round((max - 1) * Math.sqrt(average(g) / peak)) }));
+};
+
+/** Columns for pins at these days, moved along where two would touch. */
+export const pinColumns = (days: number[], columns: Column[]) => {
+  let last = -2;
+  return days.map((day) => {
+    const at = columns.findIndex((c) => day <= c.to);
+    return (last = Math.max(at < 0 ? columns.length - 1 : at, last + 2));
+  });
 };
 
 // Fetched at build time so the ground is there on first paint, then refreshed
