@@ -650,10 +650,7 @@ const flipTheme = () => {
   readColors();
   labelSwitch();
   for (const p of pixels) p.rgb = [...fg];
-  if (lit === themeButton) {
-    point(themeButton);
-    if (touch) leave(LINGER); // the finger has already gone
-  }
+  if (lit === themeButton) say(themeButton.dataset.about!); // and leave any goodbye timer alone
   draw(1); // so the snapshot of the new page has the new colours
   return light;
 };
