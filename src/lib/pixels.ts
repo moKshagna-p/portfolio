@@ -7,18 +7,25 @@ import { ART, CONTRIBUTIONS, PIXELS, SCENES, WORDS, canType, centered, fitText, 
 type Pixel = {
   hx: number; hy: number; // home
   x: number; y: number; // centre, in page pixels
-  px: number; py: number; // last step (velocity is the difference)
+  px: number; py: number; // where it came from, as physics tells it (velocity is the difference)
+  ox: number; oy: number; // where it really was a step ago, for drawing in between
   tx: number; ty: number; // where it is heading
   goal: RGB;
   wait: number; // steps before it notices a change, so changes ripple
   k: number; // spring stiffness, varied so they don't move as one block
   rgb: RGB;
   loose: boolean;
+  held: boolean; // resting on something
+  rest: number; // steps spent within a hair of ax, ay
+  ax: number; ay: number;
+  tired: number; // steps spent leaning on things; tired pixels settle for less
+  lean: number; // which way it slips off a perfect stack
 };
 
 const STEP = 1000 / 120;
 const IDLE = 4000; // before the tour starts
 const STOP = 3000; // at each project on the tour
+const LINGER = 5000; // on whatever a finger last touched
 
 const root = document.documentElement;
 const stage = document.querySelector<HTMLElement>("#stage")!;
@@ -41,8 +48,9 @@ console.log(
 );
 
 const pixels: Pixel[] = Array.from({ length: PIXELS }, () => ({
-  hx: 0, hy: 0, x: 0, y: 0, px: 0, py: 0, tx: 0, ty: 0, goal: [0, 0, 0], wait: 0,
+  hx: 0, hy: 0, x: 0, y: 0, px: 0, py: 0, ox: 0, oy: 0, tx: 0, ty: 0, goal: [0, 0, 0], wait: 0,
   k: 0.014 + Math.random() * 0.016, rgb: [0, 0, 0], loose: false,
+  held: false, rest: 0, ax: 0, ay: 0, tired: 0, lean: (Math.random() - 0.5) * 0.2,
 }));
 let byX: Pixel[] = [];
 let size = 10;
@@ -69,6 +77,8 @@ let healTimer = 0;
 let typeTimer = 0;
 let idleTimer = 0;
 let touring = false;
+let touch = false; // was the last press a finger? (Safari's clicks don't say)
+let primed: HTMLElement | null = null; // tapped once, opens on the next tap
 
 // ---------------------------------------------------------------- measuring
 
@@ -102,7 +112,7 @@ const pageRect = (el: Element) => {
 };
 
 const measure = (grow = false) => {
-  dpr = Math.min(devicePixelRatio || 1, 2);
+  dpr = Math.min(devicePixelRatio || 1, 3);
   canvas.width = document.body.clientWidth * dpr;
   canvas.height = document.body.clientHeight * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -113,18 +123,25 @@ const measure = (grow = false) => {
   size = rects[0].width / WORDS[0].cols;
   origin = { x: box.x, y: box.y };
   columns = Math.round(box.width / size);
+  if (old !== size) heal();
 
   let i = 0;
   WORDS.forEach((word, w) => {
     for (const [x, y] of word.cells) {
       const p = pixels[i++];
       const home = [rects[w].x + (x + 0.46) * size, rects[w].y + (y + 0.46) * size];
-      if (!running || old !== size) [p.x, p.y] = [p.px, p.py] = [p.tx, p.ty] = home;
+      if ((!running && !p.loose) || old !== size) [p.x, p.y] = [p.px, p.py] = [p.tx, p.ty] = home;
       [p.hx, p.hy] = home;
     }
   });
   byX = [...pixels].sort((a, b) => a.hx - b.hx);
-  pegs = [...document.querySelectorAll("[data-peg]")].map(pageRect).filter((r) => r.width);
+  // One bumper per line of names: pixels got wedged in the gaps between words.
+  pegs = [];
+  for (const r of [...document.querySelectorAll("[data-peg]")].map(pageRect)) {
+    const line = pegs.at(-1);
+    if (line && Math.abs(line.y - r.y) < 2) line.width = r.right - line.x;
+    else pegs.push(r);
+  }
 
   const g = pageRect(land);
   ground.layout(size, g.width, g.bottom, year, grow);
@@ -136,7 +153,64 @@ const measure = (grow = false) => {
 
 // ------------------------------------------------------------------ physics
 
+/** Loose pixels that have stopped are frozen, or a pile shivers forever. */
+const asleep = (p: Pixel) => p.rest >= 20;
+/** How far it may wobble, in pixels of the name, and still count as stopped. */
+const slack = (p: Pixel) => 0.1 + Math.min(p.tired, 180) * 0.004;
+const speed = (p: Pixel) => Math.hypot(p.x - p.px, p.y - p.py);
+
+/** Pushes loose pixels apart, lands them, and lets the ones that stop sleep. */
+const settle = (right: number) => {
+  const loose = pixels.filter((p) => p.loose);
+  for (const p of loose) p.held = false;
+  // ponytail: O(n²) pair checks, fine for the 179 pixels in the name.
+  for (let i = 0; i < loose.length; i++) {
+    for (let j = i + 1; j < loose.length; j++) {
+      const a = loose[i];
+      const b = loose[j];
+      const dx = b.x - a.x + b.lean - a.lean;
+      const dy = b.y - a.y;
+      if (Math.abs(dx) > size * 1.1 || Math.abs(dy) > size * 1.1) continue;
+      const d = Math.hypot(dx, dy) || 1;
+      if (d < size * 1.05) {
+        // Held up by what's below, or wedged against what's beside.
+        if (dy > -size / 2) a.held = true;
+        if (dy < size / 2) b.held = true;
+      }
+      if (d >= size) continue;
+      if (asleep(a) && speed(b) > size * slack(a) * 0.6) a.rest = 0;
+      if (asleep(b) && speed(a) > size * slack(b) * 0.6) b.rest = 0;
+      const wa = asleep(a) ? 0 : 1;
+      const wb = asleep(b) ? 0 : 1;
+      if (!wa && !wb) continue;
+      const push = ((size - d) / d) * (0.8 / (wa + wb));
+      // Touching pixels drag on each other, which is what calms a pile down.
+      const rx = (b.x - b.px - a.x + a.px) * 0.12;
+      const ry = (b.y - b.py - a.y + a.py) * 0.12;
+      a.px -= rx * wa;
+      a.py -= ry * wa;
+      b.px += rx * wb;
+      b.py += ry * wb;
+      a.x -= dx * push * wa;
+      a.y -= dy * push * wa;
+      b.x += dx * push * wb;
+      b.y += dy * push * wb;
+    }
+  }
+  for (const p of loose) {
+    collide(p, size / 2, right);
+    if (p.held) p.tired++;
+    if (Math.hypot(p.x - p.ax, p.y - p.ay) > size * slack(p) || !p.held) {
+      p.ax = p.x;
+      p.ay = p.y;
+      p.rest = 0;
+    } else if (!asleep(p)) p.rest++;
+    if (asleep(p)) [p.px, p.py] = [p.x, p.y];
+  }
+};
+
 const collide = (p: Pixel, r: number, right: number) => {
+  if (asleep(p) && !ground.walker.speed) return void (p.held ||= p.y + r > ground.top(p.x) - size * 0.05);
   const vx = p.x - p.px;
   const vy = p.y - p.py;
 
@@ -163,7 +237,8 @@ const collide = (p: Pixel, r: number, right: number) => {
 
   // The walker boots whatever is in the way.
   const w = ground.walker;
-  if (w.speed && Math.abs(p.x - w.x) < size * 1.9 && Math.abs(p.y - w.y + size * 1.5) < size * 2) {
+  if (w.speed && speed(p) < size * 0.1 && Math.abs(p.x - w.x) < size * 1.9 && Math.abs(p.y - w.y + size * 1.5) < size * 2) {
+    p.rest = p.tired = 0;
     p.px = p.x - Math.sign(w.speed) * size * (0.12 + Math.random() * 0.12);
     p.py = p.y + size * (0.08 + Math.random() * 0.12);
     return;
@@ -177,17 +252,20 @@ const collide = (p: Pixel, r: number, right: number) => {
   for (const side of [-1, 1]) {
     const edge = p.x + side * r;
     const top = ground.top(edge);
-    if (p.y + r > top + size * 0.6 && p.py + r > top && top < ground.top(p.x)) {
-      p.x = (Math.floor(edge / size) + (side < 0 ? 1 : 0)) * size - side * r;
-      p.px = p.x + vx * 0.3;
+    if (p.y + r > top + size * 0.6 && p.oy + r > top && top < ground.top(p.x)) {
+      const wall = (Math.floor(edge / size) + (side < 0 ? 1 : 0)) * size - side * r;
+      p.x += (wall - p.x) * 0.35; // eased, or it pops sideways as it drops in
+      p.px = p.x;
+      p.held = true;
     }
   }
   const floor = ground.top(p.x);
   if (p.y + r > floor) {
     p.y = floor - r;
-    p.py = p.y + vy * 0.3;
-    p.px = p.x - vx * 0.94;
+    p.py = p.y + (vy > size * 0.05 ? vy * 0.3 : 0); // no endless tiny bounces
+    p.px = p.x - vx * 0.9;
   }
+  if (p.y + r > floor - size * 0.05) p.held = true;
 };
 
 const simulate = () => {
@@ -207,9 +285,10 @@ const simulate = () => {
 
     let vx = p.x - p.px;
     let vy = p.y - p.py;
-    p.px = p.x;
-    p.py = p.y;
+    p.ox = p.px = p.x;
+    p.oy = p.py = p.y;
     if (p.loose) {
+      if (asleep(p)) return;
       moving = true;
       p.x += vx * 0.997;
       p.y += vy * 0.997 + size * 0.0085;
@@ -235,28 +314,15 @@ const simulate = () => {
     vy = (vy + (ty - p.y) * p.k) * keep;
     p.x += vx;
     p.y += vy;
-    if (Math.abs(p.x - p.hx) + Math.abs(p.y - p.hy) + Math.abs(vx) + Math.abs(vy) > 0.15) moving = true;
+    // Land exactly, or neighbours round to different sides and letters look ragged.
+    if (Math.abs(p.x - tx) + Math.abs(p.y - ty) + Math.abs(vx) + Math.abs(vy) < 0.15) {
+      p.x = p.px = tx;
+      p.y = p.py = ty;
+    }
+    if (p.x !== p.hx || p.y !== p.hy) moving = true;
   });
 
-  // ponytail: O(n²) pair checks, fine for the 179 pixels in the name.
-  const loose = pixels.filter((p) => p.loose);
-  for (let i = 0; i < loose.length; i++) {
-    for (let j = i + 1; j < loose.length; j++) {
-      const a = loose[i];
-      const b = loose[j];
-      // A hair of noise, or stacked pixels balance forever instead of slumping.
-      const dx = b.x - a.x + (Math.random() - 0.5) * size * 0.02;
-      const dy = b.y - a.y;
-      const d = Math.hypot(dx, dy);
-      if (d >= size || d === 0) continue;
-      const push = ((size - d) / d) * 0.4;
-      a.x -= dx * push;
-      a.y -= dy * push;
-      b.x += dx * push;
-      b.y += dy * push;
-    }
-  }
-  for (const p of loose) collide(p, size / 2, right);
+  settle(right);
   return moving;
 };
 
@@ -268,7 +334,7 @@ const draw = (blend: number) => {
   const s = size * 0.92;
   for (const p of pixels) {
     ctx.fillStyle = `rgb(${p.rgb.map(Math.round).join(" ")})`;
-    ctx.fillRect(snap(p.px + (p.x - p.px) * blend - s / 2), snap(p.py + (p.y - p.py) * blend - s / 2), s, s);
+    ctx.fillRect(snap(p.ox + (p.x - p.ox) * blend - s / 2), snap(p.oy + (p.y - p.oy) * blend - s / 2), s, s);
   }
 };
 
@@ -345,6 +411,7 @@ const show = (next: Scene | null, from?: number) => {
 const point = (el: HTMLElement | null, walk = true) => {
   lit?.classList.remove("on");
   lit = el;
+  if (primed !== el) primed = null;
   el?.classList.add("on");
   if (walk) {
     // Pointing at a link, or at nothing: either way, not at the ground.
@@ -378,10 +445,14 @@ const visit = (x: number, walk = true) => {
 
 const knock = (p: Pixel, vx: number, vy: number) => {
   p.loose = true;
+  p.rest = p.tired = 0;
   p.px = p.x - vx;
   p.py = p.y - vy;
   clearTimeout(healTimer);
-  healTimer = window.setTimeout(heal, 6000);
+  healTimer = window.setTimeout(() => {
+    heal();
+    start();
+  }, 6000);
 };
 
 const hit = (x: number, y: number) => {
@@ -401,9 +472,9 @@ const hit = (x: number, y: number) => {
 
 // -------------------------------------------------------------------- input
 
+addEventListener("pointerdown", (e) => (touch = e.pointerType !== "mouse"), { capture: true });
 stage.addEventListener("pointerdown", (e) => hit(e.pageX, e.pageY));
 stage.addEventListener("pointermove", (e) => {
-  if (e.pointerType !== "mouse") return;
   pointer = { x: e.pageX, y: e.pageY };
   if (e.buttons) hit(e.pageX, e.pageY);
   else if (!still.matches) start();
@@ -413,6 +484,16 @@ stage.addEventListener("pointerleave", () => (pointer = null));
 const stopTyping = () => {
   clearTimeout(typeTimer);
   typed = "";
+};
+// A finger lifts straight away, so give the picture time to be seen.
+const linger = (e: PointerEvent) => leave(e.pointerType === "mouse" ? 120 : LINGER);
+/** Fingers can't hover, so a first tap shows and the second opens. */
+const onlyShows = (el: HTMLElement) => {
+  if (!touch || primed === el) return false;
+  primed = el;
+  caption.ariaLive = "polite";
+  say(`${el.dataset.about}\nTap again to open.`, false);
+  return true;
 };
 const leave = (delay: number) => {
   clearTimeout(leaveTimer);
@@ -426,8 +507,8 @@ for (const el of document.querySelectorAll<HTMLElement>("[data-scene]")) {
     point(el);
   };
   el.addEventListener("pointerenter", enter);
-  // A finger lifts straight away, so give the picture time to be seen.
-  el.addEventListener("pointerleave", (e) => leave(e.pointerType === "mouse" ? 120 : 2200));
+  el.addEventListener("pointerleave", linger);
+  if (el.dataset.about) el.addEventListener("click", (e) => e.detail && onlyShows(el) && e.preventDefault());
   el.addEventListener("focus", () => el.matches(":focus-visible") && enter());
   el.addEventListener("blur", () => leave(120));
 }
@@ -440,10 +521,9 @@ const lookAtGround = (e: PointerEvent) => {
 };
 land.addEventListener("pointermove", lookAtGround);
 land.addEventListener("pointerdown", lookAtGround);
-land.addEventListener("pointerleave", (e) => leave(e.pointerType === "mouse" ? 120 : 2200));
-land.addEventListener("click", (e) => {
-  // A finger only looks; the links above are there for opening.
-  if (lit instanceof HTMLAnchorElement && (e as PointerEvent).pointerType !== "touch") open(lit.href, "_blank", "noopener");
+land.addEventListener("pointerleave", linger);
+land.addEventListener("click", () => {
+  if (lit instanceof HTMLAnchorElement && !onlyShows(lit)) open(lit.href, "_blank", "noopener");
   else ground.jump();
 });
 
@@ -491,6 +571,7 @@ addEventListener("blur", () => (steer = 0));
 const tour = () => {
   if (scene || document.hidden || scrollY > size * 4) return rest();
   touring = true;
+  caption.ariaLive = "off";
   const stop = (i: number) => {
     if (!touring) return;
     if (i < projects.length) {
@@ -560,7 +641,10 @@ const flipTheme = () => {
   readColors();
   labelSwitch();
   for (const p of pixels) p.rgb = [...fg];
-  if (lit === themeButton) point(themeButton);
+  if (lit === themeButton) {
+    point(themeButton);
+    if (touch) leave(LINGER); // the finger has already gone
+  }
   draw(1); // so the snapshot of the new page has the new colours
   return light;
 };

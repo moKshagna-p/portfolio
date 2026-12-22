@@ -72,6 +72,12 @@ a {
   color: inherit;
 }
 
+a,
+button {
+  touch-action: manipulation; /* two taps, not a zoom */
+  -webkit-tap-highlight-color: transparent;
+}
+
 :focus-visible {
   outline: 2px solid var(--fg);
   outline-offset: 4px;
@@ -100,7 +106,7 @@ a {
   margin: 1rem 0;
   cursor: crosshair;
   user-select: none;
-  touch-action: manipulation;
+  touch-action: pan-y pinch-zoom; /* swiping sideways knocks the name down */
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -138,6 +144,7 @@ a {
   margin: 1rem 0 0;
   font-size: var(--text);
   text-wrap: balance;
+  white-space: pre-line;
 }
 
 /* One sentence of names. Its commas are the font's own square ones. */
@@ -210,7 +217,7 @@ nav .on {
 #ground {
   flex: none;
   height: calc(11 * var(--px));
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -219,10 +226,57 @@ nav .on {
   cursor: pointer;
 }
 
+/* Phones: leave room for the signature, and let the caption use the margins. */
+@media (max-width: 639px) {
+  main {
+    padding-top: 2.5rem;
+  }
+
+  #caption {
+    margin-inline: calc(50% - 50vw + 0.75rem);
+  }
+}
+
+@media (max-width: 639px) and (max-height: 600px) {
+  main {
+    padding-top: 0;
+  }
+}
+
 @media (min-width: 640px) {
   #caption {
-    min-height: 1lh;
     margin: 0;
+  }
+}
+
+/* A phone on its side: everything closer together, still one screen. */
+@media (min-width: 640px) and (max-height: 430px) {
+  :root {
+    --px: 4px;
+  }
+
+  main,
+  nav {
+    width: calc(100% - 3rem);
+  }
+
+  #stage {
+    width: calc(var(--cols) * var(--px));
+    margin: 0.25rem auto;
+  }
+
+  #projects {
+    margin-top: 0.25rem;
+  }
+
+  nav {
+    padding-top: 0.25rem;
+  }
+}
+
+@media (min-width: 640px) and (hover: hover) {
+  #caption {
+    min-height: 1lh;
   }
 }
 
