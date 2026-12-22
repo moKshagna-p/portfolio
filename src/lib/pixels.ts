@@ -2,6 +2,7 @@
 // whatever is being pointed at, spell what you type, and fall when hit. The
 // walker goes wherever you point. Left alone, it tours the year by itself.
 import { ground, type RGB, type Year } from "./ground";
+import { spread } from "./light";
 import { moon } from "./moon";
 import { ART, CONTRIBUTIONS, PIXELS, SCENES, WORDS, canType, centered, fitText, spell, type Scene } from "./scenes";
 
@@ -35,6 +36,7 @@ const land = document.querySelector<HTMLElement>("#ground")!;
 const caption = document.querySelector<HTMLElement>("#caption")!;
 const intro = caption.textContent!;
 const themeButton = document.querySelector<HTMLElement>("#theme")!;
+const barColor = document.querySelector<HTMLMetaElement>("meta[name=theme-color]")!;
 const canvas = document.querySelector<HTMLCanvasElement>("#pixels")!;
 const ctx = canvas.getContext("2d")!;
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -72,6 +74,7 @@ let lit: HTMLElement | null = null; // what's being pointed at
 let typed = "";
 let steer = 0; // arrow keys: -1, 0 or 1
 let running = false;
+let frozen = false; // while the light changes
 let last = 0;
 let acc = 0;
 let leaveTimer = 0;
@@ -341,7 +344,7 @@ const draw = (blend: number) => {
 };
 
 const frame = (now: number) => {
-  acc = Math.min(acc + now - last, STEP * 8); // no catch-up after a background tab
+  acc = frozen ? 0 : Math.min(acc + now - last, STEP * 8); // no catch-up after a background tab
   last = now;
   let moving = true;
   while (acc >= STEP) {
@@ -627,20 +630,6 @@ const labelSwitch = () => {
 };
 labelSwitch();
 
-/** A blocky circle, `r` blocks in radius, as a clip-path. */
-const blob = (x: number, y: number, r: number, block: number, rough: number[]) => {
-  const right: string[] = [];
-  const left: string[] = [];
-  for (let row = -r; row < r; row++) {
-    const half = Math.max(0, Math.round(Math.sqrt(r * r - (row + 0.5) ** 2)) - rough[row + rough.length / 2]) * block;
-    for (const edge of [row, row + 1]) {
-      right.push(`${x + half}px ${y + edge * block}px`);
-      left.unshift(`${x - half}px ${y + edge * block}px`);
-    }
-  }
-  return `polygon(${[...right, ...left].join(",") || "0 0"})`;
-};
-
 const flipTheme = () => {
   const light = root.dataset.theme !== "light";
   root.dataset.theme = light ? "light" : "dark";
@@ -648,6 +637,7 @@ const flipTheme = () => {
     localStorage.setItem("theme", root.dataset.theme);
   } catch {}
   readColors();
+  barColor.content = getComputedStyle(root).getPropertyValue("--bg").trim();
   labelSwitch();
   for (const p of pixels) p.rgb = [...fg];
   if (lit === themeButton) say(themeButton.dataset.about!); // and leave any goodbye timer alone
@@ -655,34 +645,53 @@ const flipTheme = () => {
   return light;
 };
 
-// Light spreads out of the switch in blocks, and drains back into it.
-themeButton.addEventListener("click", async () => {
-  if (still.matches || !document.startViewTransition) return void flipTheme();
+// Light spreads out of the moon, and drains back the same way. Clicking again
+// half way turns it around.
+let sweep: Animation | null = null;
+// The browser covers the page while the light moves, so the moon can't be
+// pressed itself; go by where the press landed. (Safari sends no click for it.)
+addEventListener("pointerdown", (e) => {
+  if (!sweep || themeButton.contains(e.target as Node)) return;
   const box = themeButton.getBoundingClientRect();
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
+  if (e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom) sweep.reverse();
+});
+themeButton.addEventListener("click", async () => {
+  if (sweep) return sweep.reverse();
+  if (frozen) return; // clicked again before it even started
+  if (still.matches || !document.startViewTransition) return void flipTheme();
+  frozen = true; // both sides of the edge have to line up
   let light = false;
   const transition = document.startViewTransition(() => void (light = flipTheme()));
   try {
     await transition.ready;
+    const layer = `::view-transition-${light ? "new" : "old"}(root)`;
+    const box = themeButton.getBoundingClientRect();
+    const { height } = getComputedStyle(root, layer);
+    const tall = Math.max(parseFloat(height) || 0, innerHeight);
+    // Chrome on Android counts the space behind its address bar as page.
+    const bar = /Android/.test(navigator.userAgent) ? tall - innerHeight : 0;
+    const lamp = { x: box.x + box.width / 2, y: box.y + box.height / 2 + bar, radius: Math.hypot(box.width, box.height) / 2 };
+    const grid = { x: pixels[0].hx - 0.46 * size - scrollX, y: pixels[0].hy - 0.46 * size - scrollY + bar };
+    const frames = spread(lamp, innerWidth, tall, size * 2, grid, 40).map((clipPath) => ({
+      clipPath,
+      easing: "step-end", // hold each frame, so squares pop in rather than slide
+    }));
+    sweep = root.animate(light ? frames : frames.reverse(), {
+      duration: 550 + Math.hypot(innerWidth, tall) * 0.3, // about the same pace on any screen
+      fill: "both",
+      pseudoElement: layer,
+    });
+    await sweep.finished;
   } catch {
-    return; // skipped, e.g. by a second click; the theme has still changed
+    // Cut short, by a resize for example. The theme has still changed.
   }
-  const block = size * 3;
-  const reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-  const full = Math.ceil(reach / block) + 3;
-  const rough = Array.from({ length: full * 2 }, () => Math.floor(Math.random() * 3));
-  const frames = Array.from({ length: 45 }, (_, i) => ({
-    clipPath: blob(x, y, Math.round(full * (i / 44) ** 1.6), block, rough),
-    easing: "step-end", // hold each frame, so blocks pop in rather than slide
-  }));
-  const reveal = root.animate(light ? frames : frames.reverse(), {
-    duration: 750,
-    fill: "forwards",
-    pseudoElement: `::view-transition-${light ? "new" : "old"}(root)`,
-  });
-  // Otherwise it stays attached and clips the next change too.
-  transition.finished.finally(() => reveal.cancel());
+  if (sweep && sweep.playbackRate < 0) flipTheme(); // turned around, so put it back
+  const done = sweep;
+  sweep = null;
+  frozen = false;
+  start();
+  await transition.finished.catch(() => {});
+  done?.cancel(); // otherwise it stays attached and clips the next one
 });
 
 // ------------------------------------------------------------------ opening

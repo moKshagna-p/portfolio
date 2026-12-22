@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { spread } from "../src/lib/light.ts";
 import { moon } from "../src/lib/moon.ts";
 import { PIXELS, ROWS, SCENES, centered, fitText, pinColumns, spell, terrain } from "../src/lib/scenes.ts";
 
@@ -62,4 +63,16 @@ test("the moon matches real nights", () => {
   assert.ok(at("2024-04-08T18:21Z").full < 0.02);
   const waxing = at("2024-04-15T19:13Z"); // first quarter: right half lit
   assert.ok(waxing.lit(0.5, 0) && !waxing.lit(-0.5, 0));
+});
+
+test("the light starts at nothing, takes the lamp whole, only grows, and covers any screen", () => {
+  const area = (path) => [...path.matchAll(/h(\d+)v(\d+)/g)].reduce((n, [, w, h]) => n + w * h, 0);
+  for (const [w, h, size] of [[320, 568, 5], [390, 664, 7], [844, 340, 4], [1440, 900, 15], [2560, 1300, 16]]) {
+    const block = size * 2;
+    const frames = spread({ x: w / 2, y: 40, radius: 30 }, w, h, block, { x: 24, y: 71 }, 40).map(area);
+    assert.equal(frames[0], 0);
+    assert.ok(frames[1] >= Math.PI * (30 - block) ** 2);
+    frames.forEach((a, i) => assert.ok(!i || a >= frames[i - 1]));
+    assert.ok(frames.at(-1) >= w * h);
+  }
 });

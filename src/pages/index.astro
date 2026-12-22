@@ -66,11 +66,15 @@ const description = "I build AI agents, web apps and terminal tools.";
     <meta property="og:title" content="Mokshagna Reddy" />
     <meta property="og:description" content={description} />
     <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#000000" />
     <script is:inline>
       // Hold the name back until its pixels arrive (see .intro in global.css).
       if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("intro");
       try {
-        if (localStorage.getItem("theme") === "light") document.documentElement.dataset.theme = "light";
+        if (localStorage.getItem("theme") === "light") {
+          document.documentElement.dataset.theme = "light";
+          document.querySelector("meta[name=theme-color]").content = "#e6e9ed";
+        }
       } catch {}
     </script>
     <Font cssVariable="--font-body" preload />

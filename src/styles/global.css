@@ -270,7 +270,7 @@ nav .on {
   }
 }
 
-/* Theme change: pixels.ts clips these. Light is always the layer on top. */
+/* Theme change: light.ts clips these. Light is always the layer on top. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
